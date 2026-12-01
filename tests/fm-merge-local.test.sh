@@ -4,7 +4,7 @@
 # equals the recorded change applied to the current main.
 # A landing that removes paths main has refuses unless each is confirmed.
 # A newer report may move the recorded head only to a rebase, a continuation,
-# or a re-application through a resolved conflict of the recorded change.
+# a re-application through a resolved conflict, or identical task-changed files.
 set -u
 # shellcheck source=tests/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -834,7 +834,7 @@ test_newer_report_with_changed_tree_refuses() {
         git -C "$PROJ" commit -q -m 'main edits the same file'
         BASE=$(git -C "$PROJ" rev-parse HEAD)
         git -C "$WT" reset -q --hard main
-        printf 'approved X\n' > "$WT/approved.txt"
+        printf 'approved X, revised\n' > "$WT/approved.txt"
         git -C "$WT" commit -q -am resolved
         ;;
     esac
@@ -1020,7 +1020,7 @@ test_newer_report_of_reapplication_refusals() {
         git -C "$WT" add extra.txt
         git -C "$WT" commit -q -m extra
         ;;
-      dropped-main-row) reapply base X ;;
+      dropped-main-row) reapply base X 'different task content' ;;
       dropped-change-row) reapply base main1 ;;
       older-fork)
         mid=$BASE
@@ -1251,6 +1251,98 @@ PYFIX
   cp "$PROJ/$TINDEX" "$CASE/line-index"
 }
 
+
+# Replay the finished files verbatim, rather than resolve the shared records.
+# Readiness can recognize this identity; landing must still reject record loss.
+replay_identical_record_files() {
+  printf 'unrelated landed content\n' > "$PROJ/unrelated.txt"
+  git -C "$PROJ" add unrelated.txt
+  git -C "$PROJ" commit -qm 'line moves again'
+  BASE=$(git -C "$PROJ" rev-parse HEAD)
+  git -C "$WT" reset -q --hard main
+  git -C "$WT" restore --source="$X" --staged --worktree -- approved.txt "$HOFF" "$TINDEX"
+  git -C "$WT" commit -qm 'replay identical finished files'
+  Y=$(git -C "$WT" rev-parse HEAD)
+  git -C "$PROJ" diff --quiet "$X" "$Y" -- approved.txt "$HOFF" "$TINDEX" \
+    || fail 'fixture did not replay identical task files'
+  [ "$(git -C "$PROJ" rev-parse "$X^{tree}")" != "$(git -C "$PROJ" rev-parse "$Y^{tree}")" ] \
+    || fail 'fixture did not retain unrelated line changes'
+}
+
+test_newer_identical_record_replay_replaces_head() {
+  local shape out rc
+  for shape in object array wrapped; do
+    make_record_case "identical-$shape" HANDOFF.md orchestrator/tasks.json "$shape"
+    replay_identical_record_files
+    fm_dod_local_done_head_rebased "$META" local-task "$X" "$Y" && fail 'fixture already passes rebase proof'
+    fm_dod_local_done_head_continues "$META" local-task "$X" "$Y" && fail 'fixture already passes continuation proof'
+    fm_dod_local_done_head_reapplied "$META" local-task "$X" "$Y" && fail 'fixture already passes re-application proof'
+    record_done 1790000200 || fail "$shape: newer identical replay was refused"
+    [ "$(fm_dod_local_done_head "$META")" = "$Y" ] || fail "$shape: replay head was not recorded"
+    [ "$(fm_dod_local_done_at "$META")" = 1790000200 ] || fail "$shape: newer stamp was not recorded"
+    rc=0
+    out=$(land 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "$shape: landing lost shared records"
+    assert_contains "$out" 'Keep second lane exactly.' 'landing did not name the lost record line'
+    cmp "$CASE/line-note" "$PROJ/$HOFF" || fail 'landing changed shared handover'
+    cmp "$CASE/line-index" "$PROJ/$TINDEX" || fail 'landing changed shared index'
+    [ "$(git -C "$PROJ" rev-parse HEAD)" = "$BASE" ] || fail 'refused landing moved line'
+    [ "$(cat "$WT/unrelated.txt")" = 'unrelated landed content' ] || fail 'replay lost unrelated path'
+  done
+  pass 'newer identical file replays refresh readiness for all index shapes while landing still refuses record loss'
+}
+
+test_identical_record_replay_requires_newer_report() {
+  local stamp out
+  make_record_case identical-stale
+  replay_identical_record_files
+  cp "$META" "$CASE/before-report"
+  for stamp in 1790000000 1789999999 -; do
+    out=$(record_done "$stamp") && fail "report $stamp accepted identical replay"
+    assert_contains "$out" 'not newer than' 'stale refusal omitted stamp reason'
+    cmp "$CASE/before-report" "$META" || fail 'stale report changed readiness'
+  done
+  pass 'equal, older and unstamped reports cannot accept an identical replay'
+}
+
+test_different_record_replay_keeps_head() {
+  local path out
+  for path in approved.txt HANDOFF.md orchestrator/tasks.json extra.txt mode binary deletion; do
+    make_record_case "different-${path//\//-}" HANDOFF.md orchestrator/tasks.json object
+    replay_identical_record_files
+    case "$path" in
+      mode) chmod +x "$WT/approved.txt" ;;
+      binary) printf '\000changed bytes' >> "$WT/approved.txt" ;;
+      deletion) git -C "$WT" rm -q approved.txt ;;
+      orchestrator/tasks.json) perl -pi -e 's/"value":"own"/"value":"different"/' "$WT/$path" ;;
+      *) printf '\nchanged content\n' >> "$WT/$path" ;;
+    esac
+    git -C "$WT" add -A
+    git -C "$WT" commit -qm 'genuinely different replay'
+    cp "$META" "$CASE/before-report"
+    out=$(record_done 1790000200) && fail "$path: different replay accepted"
+    assert_contains "$out" 'carries it forward by none of the accepted ways' 'refusal lost existing diagnostic'
+    cmp "$CASE/before-report" "$META" || fail "$path: refused report changed readiness"
+  done
+  pass 'changed product files, handover, task index, extra paths, modes, binary bytes and deletions still refuse and preserve readiness'
+}
+
+test_identical_record_replay_missing_heads_refuse() {
+  local missing=0123456789abcdef0123456789abcdef01234567 out captured
+  make_record_case identical-missing
+  replay_identical_record_files
+  git -C "$PROJ" cat-file -e "$missing^{commit}" 2>/dev/null && fail 'fixture missing head exists'
+  cp "$META" "$CASE/before-report"
+  captured=$(cat "$META")
+  out=$(fm_dod_pin_local_done_head "$HOME_DIR/state" local-task "$META" "$missing" "$captured" 1790000200) \
+    && fail 'missing named head accepted'
+  cmp "$CASE/before-report" "$META" || fail 'missing named head changed readiness'
+  perl -pi -e "s/^local_done_head=.*/local_done_head=$missing/" "$META"
+  cp "$META" "$CASE/before-report"
+  out=$(record_done 1790000200) && fail 'missing recorded head accepted'
+  cmp "$CASE/before-report" "$META" || fail 'missing recorded head changed readiness'
+  pass 'missing named or recorded commits cannot refresh readiness'
+}
 
 test_record_index_shapes_preserve_other_lanes() {
   local shape action out
@@ -1600,7 +1692,9 @@ test_record_replay_freeform_markdown() {
   pass 'free-form task notes replay paragraphs and subheadings without requiring a heading format'
 }
 
-fm_test_run test_fast_forward_index_shapes_preserve_other_lanes test_record_index_shapes_preserve_other_lanes test_record_index_shapes_refuse_bad_entries test_record_replay_freeform_markdown test_record_replay_branch_race_refuses test_new_shared_files_fast_forward test_record_replay_preserves_new_line_only_index test_fast_forward_record_loss_refuses test_stale_record_replay_lands_and_contains test_record_replay_refuses_lost_lines_and_objects \
+fm_test_run test_newer_identical_record_replay_replaces_head test_identical_record_replay_requires_newer_report \
+  test_different_record_replay_keeps_head test_identical_record_replay_missing_heads_refuse \
+  test_fast_forward_index_shapes_preserve_other_lanes test_record_index_shapes_preserve_other_lanes test_record_index_shapes_refuse_bad_entries test_record_replay_freeform_markdown test_record_replay_branch_race_refuses test_new_shared_files_fast_forward test_record_replay_preserves_new_line_only_index test_fast_forward_record_loss_refuses test_stale_record_replay_lands_and_contains test_record_replay_refuses_lost_lines_and_objects \
   test_record_replay_configuration_and_bad_records test_newer_report_of_already_landed_rebase test_two_tasks_cannot_undo_a_same_tree_landing test_branch_advance_does_not_change_approval \
   test_missing_and_malformed_head_refuse test_refused_then_accepted_landing_keeps_whole_record \
   test_change_after_hold_check_refuses \

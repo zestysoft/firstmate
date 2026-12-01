@@ -22,7 +22,9 @@
 # (fm_dod_local_done_head_reapplied). Any other revised work needs a new
 # task/approval record.
 # A newer report also replaces the head when both heads are content-proven on
-# the owning local line by fm_dod_local_content_in_line.
+# the owning local line by fm_dod_local_content_in_line, or their task-changed
+# paths are byte-and-mode identical (fm_dod_local_done_head_content_identical).
+# Readiness identity does not waive the landing path's independent loss checks.
 # The optional third argument is the task's full ship-branch name (a project's
 # registered prefix may replace the legacy `fm/` one); it defaults to `fm/<task-id>`
 # and is the immutable task branch rendered in every delivery contract.
@@ -1240,6 +1242,31 @@ fm_dod_local_done_head_reapplied() {  # <meta> <id> <old> <new>
   return 0
 }
 
+# A replay can keep the exact finished files even when the moved base changes
+# its patch or merge result. Compare both heads on the union of paths each
+# changed from its own fork point on the current default branch. Unrelated line
+# changes are excluded; extra paths, deletions, bytes and modes must all agree.
+# Both commits must exist in the owning clone and the recorded change must be
+# nonempty. This proves readiness identity only; landing still checks losses.
+fm_dod_local_done_head_content_identical() (  # <meta> <id> <old> <new>
+  local old=$3 new=$4 project tip old_base new_base paths path
+  fm_dod_supersede_common "$1" "$2" "$new" || return 1
+  project=$FM_DOD_SUPERSEDE_PROJECT tip=$FM_DOD_SUPERSEDE_TIP
+  git -C "$project" cat-file -e "$old^{commit}" 2>/dev/null || return 1
+  git -C "$project" cat-file -e "$new^{commit}" 2>/dev/null || return 1
+  old_base=$(git -C "$project" merge-base "$old" "$tip" 2>/dev/null) || return 1
+  new_base=$(git -C "$project" merge-base "$new" "$tip" 2>/dev/null) || return 1
+  paths=$(mktemp "${TMPDIR:-/tmp}/fm-local-identical-paths.XXXXXX") || return 1
+  trap 'rm -f -- "$paths"' EXIT
+  git -C "$project" diff --name-only -z --no-renames "$old_base" "$old" > "$paths" || return 1
+  [ -s "$paths" ] || return 1
+  git -C "$project" diff --name-only -z --no-renames "$new_base" "$new" >> "$paths" || return 1
+  while IFS= read -r -d '' path; do
+    git -C "$project" --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none \
+      "$old" "$new" -- "$path" || return 1
+  done < "$paths"
+)
+
 # Latch the head before reporting readiness, not at landing time. Snapshot
 # callers may supply captured meta; compare it with the live record under the
 # existing control/meta locks before publishing to the live owner only. A caller
@@ -1247,7 +1274,8 @@ fm_dod_local_done_head_reapplied() {  # <meta> <id> <old> <new>
 # A head that differs from the latched one replaces it only when <report-at> is
 # strictly newer than the recorded local_done_at= and
 # fm_dod_local_done_head_rebased, fm_dod_local_done_head_continues, or
-# fm_dod_local_done_head_reapplied accepts it; otherwise the latch stands.
+# fm_dod_local_done_head_reapplied or the content identity proof above accepts
+# it; otherwise the latch stands.
 # local_done_at= is the newest accepted report's at= stamp, so re-reading an
 # already-bound report never moves the head, neither to a rebase nor to work the
 # worker committed after it. An empty <report-at>
@@ -1301,17 +1329,18 @@ fm_dod_pin_local_done_head() (  # <state> <id> <meta> <sha> <captured-meta> <rep
           "$pinned" "${at:-none}" "$recorded_at"
         return 1
       fi
-      # A replay may already be on the line under another commit name. Both
-      # reported heads must be present there; a fresh report cannot bless a
-      # stale-base branch that removes a record the line gained.
+      # A replay may already be on the line under another commit name, or keep
+      # identical task files on a moved line. Landing independently refuses any
+      # loss of records or paths the line gained.
       local line_project line_default line_tip
       line_project=$(fm_dod_meta_value "$live" project)
       line_default=$(fm_dod_project_default_branch "$line_project") || return 1
       line_tip=$(git -C "$line_project" rev-parse "refs/heads/$line_default") || return 1
-      if fm_dod_supersede_common "$live" "$id" "$sha" \
+      if { fm_dod_supersede_common "$live" "$id" "$sha" \
         && fm_dod_local_content_in_line "$line_project" "$line_project" "$pinned" "$line_tip" >/dev/null \
-        && fm_dod_local_content_in_line "$line_project" "$line_project" "$sha" "$line_tip" >/dev/null; then
-        : # The line independently proves both reports' content landed.
+        && fm_dod_local_content_in_line "$line_project" "$line_project" "$sha" "$line_tip" >/dev/null; } \
+        || fm_dod_local_done_head_content_identical "$live" "$id" "$pinned" "$sha"; then
+        : # Both reports carry the same task content.
       else
         local why_rebase why_continue
         fm_dod_local_done_head_rebased "$live" "$id" "$pinned" "$sha" && why_rebase='' \
