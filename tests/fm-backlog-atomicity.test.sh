@@ -1882,13 +1882,13 @@ test_interrupted_destructive_cleanup_leaves_a_recoverable_close() {
     || fail "interrupted cleanup changed the backlog before recovery"
 
   out=$(run_bootstrap "$case_dir")
-  [ "$(row_state "$case_dir" "$id")" = "done" ] \
-    || fail "restart left interrupted cleanup In flight: $out"
-  assert_absent "$marker" "restart retained the recovered close marker"
-  assert_absent "$home/state/$id.meta" "restart retained the interrupted task record"
-  assert_contains "$out" "endpoint or local copy may remain" \
+  [ "$(row_state "$case_dir" "$id")" = in_flight ] \
+    || fail "restart declared interrupted cleanup finished: $out"
+  assert_present "$marker" "restart discarded the pending cleanup"
+  assert_present "$home/state/$id.meta" "restart stranded the interrupted endpoint"
+  assert_contains "$out" "cleanup is incomplete" \
     "restart silently hid potentially incomplete physical cleanup"
-  pass "restart recovers closes recorded before destructive cleanup"
+  pass "restart retains ownership after interrupted destructive cleanup"
 }
 
 test_completion_refuses_a_close_target_symlinked_to_a_directory() {
@@ -2191,7 +2191,7 @@ test_recovery_preserves_a_close_when_the_backlog_cannot_be_read() {
   pass "session start preserves a pending close across a transient backlog read failure"
 }
 
-test_recovery_retry_preserves_incomplete_cleanup_warning() {
+test_recovery_retains_unfinished_cleanup_across_retries() {
   local case_dir home id marker out
   id=atomic-heal-retry-warning-b10
   case_dir=$(make_home heal-retry-warning)
@@ -2205,39 +2205,42 @@ test_recovery_retry_preserves_incomplete_cleanup_warning() {
   break_verb "$case_dir" show
 
   out=$(run_bootstrap "$case_dir")
-  assert_absent "$home/state/$id.meta" \
-    "failed replay did not cross the task-record removal boundary"
+  assert_present "$home/state/$id.meta" "replay stranded unfinished cleanup"
   assert_present "$marker" "failed replay discarded its pending close"
   rm -f "$case_dir/fakebin/tasks-axi"
 
   out=$(run_bootstrap "$case_dir")
-  [ "$(row_state "$case_dir" "$id")" = "done" ] \
-    || fail "retried recovery left the item In flight: $out"
-  assert_contains "$out" "endpoint or local copy may remain" \
-    "retry lost the incomplete-cleanup evidence after removing metadata"
-  assert_absent "$marker" "retried recovery retained its applied marker"
-  pass "recovery preserves incomplete-cleanup evidence across a failed replay"
+  [ "$(row_state "$case_dir" "$id")" = in_flight ] \
+    || fail "retry declared unfinished cleanup done: $out"
+  assert_contains "$out" "cleanup is incomplete" "retry lost unfinished-cleanup evidence"
+  assert_present "$home/state/$id.meta" "retry removed the endpoint's owner"
+  assert_present "$marker" "retry retired the pending cleanup"
+  pass "recovery retains unfinished cleanup across retries and backlog read failures"
 }
 
-test_recovery_finishes_a_close_for_the_same_meta_incarnation() {
-  local case_dir id out
+test_recovery_retains_matching_meta_until_teardown_completes() {
+  local case_dir home id out
   id=atomic-heal-same-incarnation-b11
   case_dir=$(make_home heal-same-incarnation)
+  home=$(home_of "$case_dir")
   add_item "$case_dir" "$id"
   start_item "$case_dir" "$id"
   write_task_meta "$case_dir" "$id" ship no-mistakes "spawn_gen=spawn-one"
   printf 'id=%s\ndata=%s\nspawn_gen=spawn-one\narg=--note\narg=local%%20main\n' \
-    "$id" "$(home_of "$case_dir")/data" \
-    > "$(home_of "$case_dir")/state/$id.backlog-close"
+    "$id" "$home/data" > "$home/state/$id.backlog-close"
 
   out=$(run_bootstrap "$case_dir")
-  [ "$(row_state "$case_dir" "$id")" = "done" ] \
-    || fail "session start did not close the interrupted incarnation: $out"
-  assert_absent "$(home_of "$case_dir")/state/$id.meta" \
-    "session start retained the interrupted incarnation's meta"
-  assert_absent "$(home_of "$case_dir")/state/$id.backlog-close" \
-    "session start retained the completed incarnation's close marker"
-  pass "session start finishes a close for the matching meta incarnation"
+  [ "$(row_state "$case_dir" "$id")" = in_flight ] \
+    || fail "session start closed an incarnation with unfinished cleanup: $out"
+  assert_present "$home/state/$id.meta" "replay removed the endpoint's owning record"
+  assert_present "$home/state/$id.backlog-close" "replay lost the cleanup intent"
+  assert_contains "$out" "rerun fm-teardown.sh $id" "replay did not name the recovery action"
+
+  out=$(run_teardown "$case_dir" "$id") || fail "retained cleanup could not finish: $out"
+  [ "$(row_state "$case_dir" "$id")" = "done" ] || fail "completed cleanup did not close its row"
+  assert_absent "$home/state/$id.meta" "completed cleanup retained the task record"
+  assert_absent "$home/state/$id.backlog-close" "completed cleanup retained the pending close"
+  pass "replay retains a matching incarnation until real teardown completes"
 }
 
 test_recovery_preserves_a_close_for_ambiguous_incarnation_metadata() {
@@ -2278,8 +2281,8 @@ test_recovery_preserves_both_records_when_meta_removal_fails() {
   break_meta_removal "$case_dir" "$meta"
 
   out=$(run_bootstrap "$case_dir")
-  assert_contains "$out" "the interrupted task record could not be removed" \
-    "session start did not surface the record-removal failure"
+  assert_contains "$out" "cleanup is incomplete" \
+    "session start did not surface the unfinished cleanup"
   assert_present "$meta" "failed recovery removed the task record"
   assert_present "$(home_of "$case_dir")/state/$id.backlog-close" \
     "failed recovery discarded the pending close"
@@ -2287,9 +2290,9 @@ test_recovery_preserves_both_records_when_meta_removal_fails() {
     || fail "failed recovery closed the backlog before removing meta"
 
   rm -f "$case_dir/fakebin/rm"
-  out=$(run_bootstrap "$case_dir")
+  out=$(run_teardown "$case_dir" "$id") || fail "retained teardown did not recover: $out"
   [ "$(row_state "$case_dir" "$id")" = "done" ] \
-    || fail "recovery did not retry after meta removal recovered: $out"
+    || fail "teardown did not close the retained task: $out"
   assert_absent "$meta" "successful retry retained the task record"
   assert_absent "$(home_of "$case_dir")/state/$id.backlog-close" \
     "successful retry retained the pending close"
@@ -3176,8 +3179,8 @@ test_recovery_replays_a_discarded_scout_close_as_discarded
 test_recovery_replays_a_gerrit_close_with_its_change_url_as_a_note
 test_recovery_backfills_a_recorded_link_on_an_already_done_item
 test_recovery_preserves_a_close_when_the_backlog_cannot_be_read
-test_recovery_retry_preserves_incomplete_cleanup_warning
-test_recovery_finishes_a_close_for_the_same_meta_incarnation
+test_recovery_retains_unfinished_cleanup_across_retries
+test_recovery_retains_matching_meta_until_teardown_completes
 test_recovery_preserves_a_close_for_ambiguous_incarnation_metadata
 test_recovery_preserves_both_records_when_meta_removal_fails
 test_recovery_preserves_a_close_beside_symlinked_metadata

@@ -387,7 +387,7 @@ tmux's re-read is deliberately exact - `=session` plus a whole-line window-name 
 It is also deliberately conservative about the read itself, sharing `fm_backend_tmux_window_inventory` with `fm_backend_tmux_agent_state` so both mean the same thing by an absent session: only a definitive missing-session, missing-server, or connect-error response proves the window gone.
 Any other read failure - a momentarily unresponsive server, or a teardown PATH without tmux on it - refuses, because a read that could not run is not evidence of absence.
 
-Two bounds of the refusal are known and deliberately not closed here.
+The explicit discard override remains a boundary of this refusal.
 
 `--force` overrides it at exactly one site, the generic close for backends other than Herdr, Orca, and T3 Code.
 That is the only close where continuing is actually reachable: the worktree is already returned by then and nothing after it needs the backend that could not close, so `--force` - the operator's existing authority to discard a task's records - can mean something there.
@@ -400,7 +400,7 @@ The step immediately after it removes the Orca worktree through the same CLI who
 The two child close sites inside forced secondmate cleanup also keep refusing: that path is only ever reached under `--force`, so honoring force there would delete the refusal rather than override it, and would contradict the adjacent Herdr child gate that stops forced cleanup for the same hazard.
 
 [`bin/fm-teardown.sh`](../../bin/fm-teardown.sh)'s header and `endpoint_close_refusal` comment own cleanup ordering and the limits of record retention after a close refusal.
-Reconcile the surviving endpoint rather than assuming the retained record guarantees a later retry.
+The pending-close replay retains a matching task record until teardown completes; [`tests/fm-backlog-atomicity.test.sh`](../../tests/fm-backlog-atomicity.test.sh) verifies that recovery boundary.
 
 Both directions are proven non-vacuous.
 Restoring the swallowed status makes the refusal case report `teardown <id> complete`, delete the endpoint record, and leave the window live.
@@ -408,7 +408,7 @@ Keeping the refusal but dropping the exact re-read makes an already-exited endpo
 Letting an unreadable inventory pass for absence makes the unreadable case complete and remove the record while the window is still there.
 Removing the `--force` arm makes the forced generic case refuse; honoring `--force` at the child sites makes forced secondmate cleanup continue past a child endpoint it could not close, and honoring it at the Orca site makes that forced cleanup abort on the missing CLI after announcing that it was continuing.
 Restoring `fm_backend_orca_kill`'s swallowed tool check makes the CLI-absent adapter case report success.
-Dropping the retention-is-not-durable line makes the refusal claim a retention teardown does not own.
+The refusal identifies the retained task record and pending close so the unfinished endpoint remains attributable across session start.
 
 ## Kimi folder prompt
 

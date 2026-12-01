@@ -1284,27 +1284,28 @@ write_endpoint_close_meta() {  # <case-dir> <id> <window>
 }
 
 test_failed_endpoint_close_refuses_before_removing_the_record() {
-  local dir socket session='close failure' id=strand-task rc
+  local dir socket session='close failure' task_id=strand-task rc
   [ -n "$REAL_TMUX" ] || { echo "skip - tmux not installed"; return 0; }
   dir=$(make_case close-failure)
   socket=dedicated.sock
   ( cd "$dir" && env -u TMUX -u TMUX_PANE "$REAL_TMUX" -S "$socket" new-session -d -s "$session" -n control )
-  ( cd "$dir" && env -u TMUX -u TMUX_PANE "$REAL_TMUX" -S "$socket" new-window -d -t "=$session:" -n "fm-$id" )
+  ( cd "$dir" && env -u TMUX -u TMUX_PANE "$REAL_TMUX" -S "$socket" new-window -d -t "=$session:" -n "fm-$task_id" )
   write_close_failing_tmux_shim "$dir" "$socket" "$REAL_TMUX"
-  isolated_tmux_window_exists "$dir" "$socket" "$session" "fm-$id" \
+  isolated_tmux_window_exists "$dir" "$socket" "$session" "fm-$task_id" \
     || fail "fixture did not create the task window"
 
-  write_endpoint_close_meta "$dir" "$id" "$session:fm-$id"
+  write_endpoint_close_meta "$dir" "$task_id" "$session:fm-$task_id"
+  printf 'spawn_gen=spawn-close-failure\n' >> "$dir/home/state/$task_id.meta"
 
   set +e
   env -u TMUX -u TMUX_PANE FM_TEST_BLOCK_KILL=1 \
     FM_HOME="$dir/home" FM_ROOT_OVERRIDE="$ROOT" FM_RUNTIME_LOG="$dir/runtime.log" \
-    PATH="$dir/fakebin:$PATH" "$TEARDOWN" "$id" \
+    PATH="$dir/fakebin:$PATH" "$TEARDOWN" "$task_id" \
     > "$dir/failed.out" 2> "$dir/failed.err"
   rc=$?
   set -e
   [ "$rc" -ne 0 ] || fail "teardown reported success after a close that failed: $(cat "$dir/failed.err")"
-  assert_no_grep "teardown $id complete" "$dir/failed.out" \
+  assert_no_grep "teardown $task_id complete" "$dir/failed.out" \
     "teardown announced a completed cleanup after a close that failed"
   assert_grep "kill-window" "$dir/runtime.log" "teardown never attempted the recorded close"
   assert_grep "is still present after its close" "$dir/failed.err" \
@@ -1313,28 +1314,41 @@ test_failed_endpoint_close_refuses_before_removing_the_record() {
     "teardown did not refuse on the reported close failure"
   # The refusal exists so the endpoint is not STRANDED: the record is the only
   # thing naming what survived, so it has to outlive the refusal.
-  assert_present "$dir/home/state/$id.meta" \
+  assert_present "$dir/home/state/$task_id.meta" \
     "teardown deleted the only durable record naming an endpoint it could not close"
-  # That retention is this run's, not a durable one - a task carrying a backlog
-  # transition has the next session's pending-close replay remove the retained
-  # record - so the refusal has to say so instead of sending the operator away
-  # trusting it.
-  assert_grep "not durable across a session start" "$dir/failed.err" \
-    "the refusal promised a retention teardown does not own"
-  isolated_tmux_window_exists "$dir" "$socket" "$session" "fm-$id" \
+  assert_grep "session-start replay retains this unfinished task record" "$dir/failed.err" \
+    "the refusal did not explain how unfinished cleanup remains owned"
+  isolated_tmux_window_exists "$dir" "$socket" "$session" "fm-$task_id" \
     || fail "the surviving endpoint disappeared, so this case no longer proves the hazard"
   isolated_tmux_window_exists "$dir" "$socket" "$session" control \
     || fail "the refused cleanup removed an independent window"
+
+  # Replay the real close journal while the exact endpoint is still present.
+  # Its intent must never be mistaken for proof that the close succeeded.
+  (
+    # shellcheck source=bin/fm-backlog-transition-lib.sh
+    . "$ROOT/bin/fm-backlog-transition-lib.sh"
+    fm_backlog_close_marker_write "$dir/home/state" "$task_id" "$dir/home/data" spawn-close-failure \
+      || exit 1
+    if fm_backlog_close_marker_replay "$dir/home/state" "$dir/home/state/$task_id.backlog-close" "$dir/home/data"; then
+      exit 1
+    fi
+    case "$FM_BACKLOG_TRANSITION_ERROR" in *"cleanup is incomplete"*) ;; *) exit 1 ;; esac
+  ) || fail "replay accepted an unfinished endpoint close"
+  assert_present "$dir/home/state/$task_id.meta" "replay stranded a live worker window"
+  assert_present "$dir/home/state/$task_id.backlog-close" "replay lost the cleanup intent"
+  isolated_tmux_window_exists "$dir" "$socket" "$session" "fm-$task_id" \
+    || fail "replay drove endpoint lifecycle instead of retaining its owner"
 
   # Same task, same records, with the close working again: the retained record
   # is what lets the rerun finish, so the refusal is recoverable, not terminal.
   env -u TMUX -u TMUX_PANE \
     FM_HOME="$dir/home" FM_ROOT_OVERRIDE="$ROOT" FM_RUNTIME_LOG="$dir/runtime.log" \
-    PATH="$dir/fakebin:$PATH" "$TEARDOWN" "$id" \
+    PATH="$dir/fakebin:$PATH" "$TEARDOWN" "$task_id" \
     > "$dir/rerun.out" 2> "$dir/rerun.err" \
     || fail "the rerun after a recovered close still failed: $(cat "$dir/rerun.err")"
-  assert_absent "$dir/home/state/$id.meta" "the recovered rerun left the task record behind"
-  isolated_tmux_window_exists "$dir" "$socket" "$session" "fm-$id" \
+  assert_absent "$dir/home/state/$task_id.meta" "the recovered rerun left the task record behind"
+  isolated_tmux_window_exists "$dir" "$socket" "$session" "fm-$task_id" \
     && fail "the recovered rerun did not close the recorded endpoint"
   isolated_tmux_window_exists "$dir" "$socket" "$session" control \
     || fail "the recovered rerun removed an independent window"
