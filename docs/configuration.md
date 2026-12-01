@@ -1219,6 +1219,8 @@ Without the file, the default list is:
 ```
 
 A configured path absent from all compared trees has nothing to preserve.
+Besides configured paths, replay treats newly added non-executable UTF-8 Markdown files under `docs/` as task records only after the ownership proof in the replay helper's header below.
+Source code and edits to existing documentation retain the ordinary content proof.
 An empty list disables record exceptions; it does not relax the ordinary content proof.
 Invalid configuration or unreadable present records refuse landing.
 The [`fm-local-record-replay.py` header](../bin/fm-local-record-replay.py) owns supported entry formats, task identity and preservation proofs; the [`fm-merge-local.sh` header](../bin/fm-merge-local.sh) owns approval and landing serialization.

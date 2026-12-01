@@ -1676,6 +1676,99 @@ SH
   pass 'a worker ref race rolls back only the staged record replay and retains the newer branch'
 }
 
+add_own_record_file() {
+  mkdir -p "$WT/docs/records"
+  printf '# Verification\n\nDocumentation-only task record.\n' > "$WT/docs/records/local-task.md"
+  printf '\nRecord: docs/records/local-task.md\n' >> "$WT/$HOFF"
+  # Match the actual entry value in keyed, plain-array and legacy indexes.
+  perl -pi -e 's/"value":"own"/"value":"own","record":"docs\/records\/local-task.md"/' "$WT/$TINDEX"
+}
+
+commit_record_fixture() {
+  git -C "$WT" add .
+  git -C "$WT" commit -qm record-file
+  X=$(git -C "$WT" rev-parse HEAD)
+  perl -pi -e "s/^local_done_head=.*/local_done_head=$X/" "$META"
+}
+
+test_new_record_files_do_not_relax_refusals() {
+  local mode out rc expected path
+  for mode in shared-note shared-index foreign unreferenced handover-reference outside-docs empty executable binary invalid-utf8 source changed-file collision; do
+    make_record_case "own-record-bad-$mode" HANDOFF.md orchestrator/tasks.json object
+    add_own_record_file
+    path=docs/records/local-task.md
+    case "$mode" in
+      shared-note)
+        perl -pi -e 's/Kept first lane line\./Rewritten shared line./' "$WT/$HOFF"
+        expected='Kept first lane line.'; path=$HOFF ;;
+      shared-index)
+        perl -pi -e 's/1.00/9.00/' "$WT/$TINDEX"
+        expected='lane-one'; path=$TINDEX ;;
+      foreign) printf '\nAlso lane-two.\n' >> "$WT/$path"; expected='lane-two' ;;
+      unreferenced)
+        perl -pi -e 's/,"record":"docs\/records\/local-task.md"//' "$WT/$TINDEX"
+        expected='Documentation-only task record.' ;;
+      handover-reference)
+        perl -pi -e 's/^Record: docs\/records\/local-task.md/Record: docs\/records\/local-task.md.backup/' "$WT/$HOFF"
+        expected='Documentation-only task record.' ;;
+      outside-docs)
+        mv "$WT/$path" "$WT/record.md"
+        perl -pi -e 's/docs\/records\/local-task.md/record.md/g' "$WT/$HOFF" "$WT/$TINDEX"
+        path=record.md; expected='Documentation-only task record.' ;;
+      empty) : > "$WT/$path"; expected='empty record' ;;
+      executable) chmod +x "$WT/$path"; expected='regular non-executable file' ;;
+      binary) printf '\000binary record\n' >> "$WT/$path"; expected='binary record' ;;
+      invalid-utf8) printf '\377invalid encoding\n' >> "$WT/$path"; expected='invalid encoding' ;;
+      source)
+        path=docs/records/local-task.py
+        printf 'print("runtime behaviour")\n' > "$WT/$path"
+        expected='runtime behaviour' ;;
+      changed-file)
+        path=approved.txt
+        printf 'changed shared content\n' > "$WT/$path"
+        expected='approved X' ;;
+      collision)
+        mkdir -p "$PROJ/docs/records"
+        printf '# local-task\nLine gained this different record.\n' > "$PROJ/$path"
+        git -C "$PROJ" add .
+        git -C "$PROJ" commit -qm line-record
+        BASE=$(git -C "$PROJ" rev-parse HEAD)
+        expected='Line gained this different record.' ;;
+    esac
+    commit_record_fixture
+    rc=0
+    out=$(land 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "$mode: unsafe record replay landed"
+    assert_contains "$out" "$path" "$mode: refusal omitted examined file"
+    assert_contains "$out" "$expected" "$mode: refusal omitted examined content"
+    [ "$(git -C "$PROJ" rev-parse HEAD)" = "$BASE" ] || fail "$mode: refusal moved line"
+    cmp "$CASE/line-note" "$PROJ/$HOFF" || fail "$mode: refusal changed handover"
+    cmp "$CASE/line-index" "$PROJ/$TINDEX" || fail "$mode: refusal changed index"
+    [ -z "$(git -C "$PROJ" status --porcelain)" ] || fail "$mode: refusal dirtied line"
+  done
+  pass 'new task records do not authorize shared edits, foreign content, unowned records, source files or line record loss'
+}
+
+test_record_replay_carries_own_new_files() {
+  local shape out
+  for shape in object array wrapped; do
+    make_record_case "own-record-$shape" HANDOFF.md orchestrator/tasks.json "$shape"
+    add_own_record_file
+    commit_record_fixture
+    out=$(land 2>&1) || fail "$shape: own new record refused: $out"
+    cmp "$WT/docs/records/local-task.md" "$PROJ/docs/records/local-task.md" || fail "$shape: new record changed bytes"
+    assert_contains "$(cat "$PROJ/$HOFF")" 'Keep second lane exactly.' 'new record replay lost line note'
+    assert_contains "$(cat "$PROJ/$TINDEX")" 'lane-two' 'new record replay lost line index entry'
+    [ "$(git -C "$PROJ" rev-parse HEAD^)" = "$BASE" ] || fail 'new record replay was not linear'
+    [ "$(git -C "$WT" rev-parse HEAD)" = "$X" ] || fail 'new record replay moved worker'
+    ID=local-task FM_HOME="$HOME_DIR" fm_dod_local_content_in_line "$WT" "$PROJ" "$X" "$(git -C "$PROJ" rev-parse HEAD)" \
+      || fail "$shape: cleanup did not recognize own new record"
+    land > "$CASE/repeat.out" 2>&1 && fail "$shape: own new record landed twice"
+    [ -z "$(git -C "$PROJ" status --porcelain)" ] || fail 'new record replay dirtied line'
+  done
+  pass 'new Markdown records referenced by own handover and real task-index shapes replay and pass cleanup containment'
+}
+
 test_record_replay_freeform_markdown() {
   local out
   make_record_case replay-freeform
@@ -1692,7 +1785,8 @@ test_record_replay_freeform_markdown() {
   pass 'free-form task notes replay paragraphs and subheadings without requiring a heading format'
 }
 
-fm_test_run test_newer_identical_record_replay_replaces_head test_identical_record_replay_requires_newer_report \
+fm_test_run test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \
+  test_newer_identical_record_replay_replaces_head test_identical_record_replay_requires_newer_report \
   test_different_record_replay_keeps_head test_identical_record_replay_missing_heads_refuse \
   test_fast_forward_index_shapes_preserve_other_lanes test_record_index_shapes_preserve_other_lanes test_record_index_shapes_refuse_bad_entries test_record_replay_freeform_markdown test_record_replay_branch_race_refuses test_new_shared_files_fast_forward test_record_replay_preserves_new_line_only_index test_fast_forward_record_loss_refuses test_stale_record_replay_lands_and_contains test_record_replay_refuses_lost_lines_and_objects \
   test_record_replay_configuration_and_bad_records test_newer_report_of_already_landed_rebase test_two_tasks_cannot_undo_a_same_tree_landing test_branch_advance_does_not_change_approval \

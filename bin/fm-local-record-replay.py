@@ -17,6 +17,11 @@ require unique names. Neither record keys nor positions identify this task.
 Only this task's entry may change; other entries and wrapper fields must
 match the base. The line's bytes are retained, including other objects' spelling.
 Conflicting versions of this task's own entry refuse rather than guessing.
+New non-executable UTF-8 Markdown files under docs/ may also be task records:
+each must be absent from the base, contain no other indexed task identity, and be referenced
+by its exact path both in an own task-index entry's string value and in an
+own handover suffix. Existing files, other file types and executable files
+never gain this exception. An existing line copy must be byte-identical.
 Non-record changes must merge into LINE without contributing content, with
 unchanged modes on task-changed paths. --validate-records checks normal fast-forwards for existing record loss while
 allowing new approved records. --contained proves the resulting tree
@@ -81,10 +86,11 @@ def lost(path, old, new):
     if missing:
         lines = [repr(line.decode(errors='replace')) for line in missing]
         refuse(f'{path}: would lose line(s): ' + ', '.join(lines))
-    refuse(f'{path}: changes bytes outside this task entry')
+    lines = [repr(line.decode(errors='replace')) for line in new.splitlines()]
+    refuse(f'{path}: changes bytes outside this task entry; examined line(s): ' + ', '.join(lines))
 
 
-def handover(path, base, head, line, other_tasks=()):
+def handover(path, base, head, line, other_tasks=(), require_identity=True):
     for raw in (base, head, line):
         raw.decode('utf-8')
         if b'\0' in raw or re.search(rb'(?m)^(<<<<<<< |=======\r?$|>>>>>>> )', raw):
@@ -97,7 +103,7 @@ def handover(path, base, head, line, other_tasks=()):
     if base and not base.endswith(b'\n'):
         refuse(f'{path}: base does not end at an append boundary')
     token = re.compile(rb'(?<![A-Za-z0-9_-])' + re.escape(task.encode()) + rb'(?![A-Za-z0-9_-])')
-    if not token.search(entry):
+    if require_identity and not token.search(entry):
         refuse(f'{path}: appended entry does not identify task {task}')
     for identity in other_tasks:
         foreign = re.compile(rb'(?<![A-Za-z0-9_-])' + re.escape(identity.encode()) + rb'(?![A-Za-z0-9_-])')
@@ -259,6 +265,57 @@ def validate_preservation(path, kind, head_raw, line_raw):
             refuse(f'{path}: would remove the task index')
 
 
+def own_new_records(changed, records, other_tasks):
+    """Prove new documentation records through the already-validated entries."""
+    references = set()
+    suffixes = []
+
+    def strings(value):
+        if isinstance(value, str):
+            references.add(value)
+        elif isinstance(value, dict):
+            for child in value.values():
+                strings(child)
+        elif isinstance(value, list):
+            for child in value:
+                strings(child)
+
+    for path, kind in records.items():
+        if path not in trees[head]:
+            continue
+        if kind == 'handover':
+            suffixes.append(blob(head, path)[len(blob(base, path)):])
+        else:
+            parsed = index(blob(head, path), path)
+            if parsed[5] is not None:
+                entry = parsed[2][parsed[5]][2]
+                # Keyed spans include their key and colon, not just the object.
+                strings(loads('{' + entry + '}' if parsed[1][0] == 'object' else entry))
+    owned = {}
+    for path in sorted(changed - set(records)):
+        if (path in trees[base] or path not in trees[head] or
+                not path.startswith('docs/') or not path.endswith('.md') or
+                path not in references):
+            continue
+        token = re.compile(rb'(?<![A-Za-z0-9_./-])' + re.escape(os.fsencode(path)) +
+                           rb'(?![A-Za-z0-9_./-])')
+        if not any(token.search(suffix) for suffix in suffixes):
+            continue
+        raw = blob(head, path)
+        if not raw:
+            refuse(f'{path}: empty record for task {task}')
+        # Owned references establish identity without putting bookkeeping in
+        # the document. Validate all its text and reject foreign task content.
+        try:
+            handover(path, b'', raw, b'', other_tasks=other_tasks, require_identity=False)
+        except (Refusal, UnicodeError) as error:
+            refuse(f'{path}: record content refused ({error}); examined line(s): {raw.splitlines()!r}')
+        if path in trees[line] and blob(line, path) != raw:
+            lost(path, blob(line, path), raw)
+        owned[path] = trees[head][path]
+    return owned
+
+
 def write_tree(ref, replacements):
     with tempfile.TemporaryDirectory(prefix='fm-record-replay-') as tmp:
         env = dict(os.environ, GIT_INDEX_FILE=tmp + '/index')
@@ -321,20 +378,23 @@ def run():
             replacements[path] = ('100644', 'blob', oid)
     if validate_records:
         return
-    stripped = {p: trees[base].get(p) for p in records}
+    owned = own_new_records(changed, records, other_tasks)
+    replacements.update(owned)
+    record_paths = set(records) | set(owned)
+    stripped = {p: trees[base].get(p) for p in record_paths}
     head_tree, line_tree = write_tree(head, stripped), write_tree(line, stripped)
     head_commit = git('commit-tree', head_tree, '-p', base, data=b'proof\n').stdout.strip().decode()
     line_commit = git('commit-tree', line_tree, '-p', base, data=b'proof\n').stdout.strip().decode()
     merged = git('merge-tree', '--write-tree', line_commit, head_commit, check=False)
     if merged.returncode or merged.stdout.splitlines()[0].decode() != line_tree:
-        for path in sorted(changed - set(records)):
+        for path in sorted(changed - record_paths):
             a, b = trees[head].get(path), trees[line].get(path)
             if a != b:
                 old = git('cat-file', 'blob', b[2]).stdout if b and b[1] == 'blob' else b''
                 new = git('cat-file', 'blob', a[2]).stdout if a and a[1] == 'blob' else b''
                 lost(path, old, new)
         refuse('non-record changes are not proven present on the line')
-    for path in changed - set(records):
+    for path in changed - record_paths:
         if (trees[head].get(path) or ('',))[0] != (trees[line].get(path) or ('',))[0]:
             refuse(f'{path}: worker mode is not present on the line')
     result_tree = write_tree(line, replacements)
