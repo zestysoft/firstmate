@@ -688,6 +688,18 @@ IFS= read -r -d '' SHARED_NO_CD_RULE <<'EOF' || true
 EOF
 SHARED_NO_CD_RULE=${SHARED_NO_CD_RULE%$'\n'}
 
+# Commit policy is rendered for both worker kinds, independently of their
+# harness or runtime backend. Per-command overrides leave shared config intact.
+IFS= read -r -d '' WORKER_COMMIT_SIGNING <<'EOF' || true
+# Commit signing
+Local worker commits are unsigned: use `git -c commit.gpgsign=false commit ...` for every commit, including amend, and `git -c commit.gpgsign=false rebase ...` when replaying commits.
+This command-scoped override prevents an inherited signing setting from opening an interactive prompt that an unattended worker cannot answer.
+Never change global, repository-local, or worktree signing configuration, invoke a signing prompt, or re-sign existing commits.
+If the task explicitly requires signed commits, report the conflict to firstmate before committing rather than attempting interactive signing.
+In your readiness report, state that local worker commits are unsigned and the shared signing configuration was untouched.
+EOF
+WORKER_COMMIT_SIGNING=${WORKER_COMMIT_SIGNING%$'\n'}
+
 if [ -n "$BASE_BRANCH" ]; then
   SETUP_BASE="You are in a disposable git worktree of $REPO, at a detached HEAD on a clean copy of its base branch.
 Base branch: $BASE_BRANCH"
@@ -738,6 +750,8 @@ $SHARED_INFRA_RULE
 $SHARED_NO_CD_RULE
 
 $WAIT_BLOCK$INBOX_SECTION
+
+$WORKER_COMMIT_SIGNING
 
 # Definition of done
 Write your findings to \`$DATA/$ID/report.md\`.
@@ -824,6 +838,8 @@ $SHARED_INFRA_RULE
 $SHARED_NO_CD_RULE
 
 $WAIT_BLOCK$INBOX_SECTION
+
+$WORKER_COMMIT_SIGNING
 
 # Project memory
 A project's \`AGENTS.md\` or \`CLAUDE.md\` is loaded into every agent session in that project, so edit it only to correct information that is factually wrong - including information your own change made wrong - and never to add knowledge because it is missing.

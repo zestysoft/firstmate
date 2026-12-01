@@ -1734,6 +1734,107 @@ test_crewmate_scaffolds_forbid_pool_administration() {
   pass "fm-brief.sh: every crewmate scaffold forbids administering the shared worktree pool"
 }
 
+
+# Exercise the command workers actually read against real Git configuration
+# layers. Only these disposable fixture repositories acquire linked worktrees;
+# the shared task repository and its pool are never administered here.
+test_worker_unsigned_commit_guidance() {
+  local home mode brief policy command replay repo target scope before after calls common_config worktree_config
+  local -a commit_command rebase_command
+  home="$TMP_ROOT/signing-home"
+  write_registry "$home"
+  policy=''
+  for mode in no-mistakes direct-PR local-only scout; do
+    if [ "$mode" = scout ]; then
+      FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "signing-$mode" some-proj --scout >/dev/null 2>&1 \
+        || fail "could not scaffold signing guidance for scout"
+    else
+      FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "signing-$mode" some-proj --mode "$mode" >/dev/null 2>&1 \
+        || fail "could not scaffold signing guidance for $mode"
+    fi
+    brief="$home/data/signing-$mode/brief.md"
+    command=$(awk -F '`' '/^Local worker commits are unsigned:/ { print $2 }' "$brief")
+    [ "$command" = 'git -c commit.gpgsign=false commit ...' ] \
+      || fail "$mode: missing usable command-scoped unsigned commit guidance"
+    assert_grep 'shared signing configuration was untouched' "$brief" "$mode: missing readiness disclosure"
+    assert_grep 'If the task explicitly requires signed commits' "$brief" "$mode: lost explicit signing requirement boundary"
+    if [ -n "$policy" ]; then
+      [ "$policy" = "$(awk '/^# Commit signing$/,/^$/' "$brief")" ] \
+        || fail "$mode: worker signing policies differ"
+    fi
+    policy=$(awk '/^# Commit signing$/,/^$/' "$brief")
+  done
+  # Parse the rendered, fixed command example without eval. The test executes
+  # that example, so a documentation change cannot leave an obsolete test copy.
+  read -r -a commit_command <<< "${command% ...}"
+  replay=$(awk -F '`' '/^Local worker commits are unsigned:/ { print $4 }' "$brief")
+  read -r -a rebase_command <<< "${replay% ...}"
+  (
+    unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+    export GIT_CONFIG_GLOBAL="$home/global.gitconfig"
+    calls="$home/signer-called"
+    cat > "$home/failing-signer" <<EOF
+#!/bin/sh
+printf 'called\\n' >> '$calls'
+exit 1
+EOF
+    chmod +x "$home/failing-signer"
+    git config --global user.name Fixture
+    git config --global user.email fixture@example.invalid
+    git config --global user.signingkey fixture-key
+    git config --global gpg.program "$home/failing-signer"
+    git config --global gpg.format openpgp
+    repo="$home/repo"
+    git init -q "$repo" || fail "could not initialize signing fixture"
+    git -C "$repo" -c commit.gpgsign=false commit -q --allow-empty -m seed || fail "could not seed fixture"
+    git -C "$repo" worktree add -q --detach "$home/linked" HEAD || fail "could not create fixture worktree"
+    [ -f "$home/linked/.git" ] || fail "fixture did not exercise a linked worktree gitfile"
+    common_config=$(git -C "$repo" rev-parse --git-path config)
+    worktree_config=$(git -C "$home/linked" rev-parse --git-path config.worktree)
+    [ "$common_config" != "$worktree_config" ] || fail "fixture did not separate shared and worktree config"
+    for scope in global common worktree; do
+      if [ "$scope" = worktree ]; then
+        git -C "$repo" config extensions.worktreeConfig true
+        git -C "$home/linked" config --worktree --unset-all commit.gpgsign || true
+      fi
+      git config --global --unset-all commit.gpgsign || true
+      git -C "$repo" config --local --unset-all commit.gpgsign || true
+      target="$home/linked"
+      case "$scope" in
+        global) git config --global commit.gpgsign true ;;
+        common) git -C "$repo" config --local commit.gpgsign true ;;
+        worktree) git -C "$target" config --worktree commit.gpgsign true ;;
+      esac
+      [ "$(git -C "$target" config --get commit.gpgsign)" = true ] || fail "$scope signing was not effective"
+      # An ordinary commit must fail through the actual signer, proving this
+      # case would have needed signing absent the documented override.
+      rm -f "$calls"
+      if git -C "$target" commit -q --allow-empty -m must-fail >"$home/signing-error" 2>&1; then
+        fail "$scope: ordinary commit unexpectedly bypassed failing signer"
+      fi
+      [ -s "$calls" ] || fail "$scope: failure did not exercise configured signer"
+      before=$(git -C "$target" config --show-origin --list)
+      rm -f "$calls"
+      printf '%s\n' "$scope" >> "$target/content"
+      git -C "$target" add content || fail "$scope: could not stage fixture"
+      (cd "$target" && "${commit_command[@]}" -q -m unsigned) || fail "$scope: documented command failed"
+      (cd "$target" && "${commit_command[@]}" -q --amend --no-edit) || fail "$scope: documented amend failed"
+      (cd "$target" && "${rebase_command[@]}" --force-rebase HEAD~1) >"$home/replay-output" 2>&1 \
+        || fail "$scope: documented replay failed"
+      [ ! -e "$calls" ] || fail "$scope: documented command invoked signer"
+      git -C "$target" cat-file commit HEAD > "$home/commit-object"
+      assert_no_grep 'gpgsig ' "$home/commit-object" "$scope: local commit was signed"
+      after=$(git -C "$target" config --show-origin --list)
+      [ "$before" = "$after" ] || fail "$scope: documented command changed shared or worktree config"
+      pass "fm-brief.sh: unsigned commit, amend, and replay preserve $scope signing with failing signer"
+    done
+    # The same guidance also works in a primary checkout, whose .git is a
+    # directory rather than the gitfile treehouse/Orca workers inherit.
+    (cd "$repo" && "${commit_command[@]}" -q --allow-empty -m primary) || fail "primary checkout command failed"
+    pass "fm-brief.sh: unsigned guidance works with directory and gitfile layouts"
+  ) || fail "worker signing fixture failed"
+}
+
 test_script_parses
 test_no_heredoc_in_command_substitution
 test_help_includes_entire_header
@@ -1777,3 +1878,5 @@ test_branch_prefix_is_refused_where_it_does_not_apply
 test_branch_prefix_value_is_validated
 test_branch_prefix_command_is_shell_safe
 test_crewmate_scaffolds_forbid_pool_administration
+
+test_worker_unsigned_commit_guidance
