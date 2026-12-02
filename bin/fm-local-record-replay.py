@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a record-only landing tree; never change refs, index or checkout.
 
-Usage: fm-local-record-replay.py PROJECT TASK HEAD LINE CONFIG [--contained|--validate-records]
+Usage: fm-local-record-replay.py PROJECT TASK HEAD LINE CONFIG [--contained|--validate-records|--file-proof]
 CONFIG is the optional home configuration file; docs/configuration.md's
 "Local landing records" section owns its schema and defaults. Missing paths
 have nothing to preserve. Malformed configuration or present records refuse.
@@ -27,7 +27,12 @@ Non-record changes must merge into LINE without contributing content, with
 unchanged modes on task-changed paths. --validate-records checks normal fast-forwards for existing record loss while
 allowing new approved records. --contained proves the resulting tree
 is already LINE, for cleanup; it never authorizes rewriting worker content.
-Requires Python 3 and git merge-tree --write-tree (Git 2.38+).
+--file-proof is an explicit cleanup-only proof: task-changed non-shared files
+must have identical blob ids and modes, while shared records must contain every
+branch entry unchanged. It prints JSON with both heads and every compared path,
+mode, type and blob hash. It never creates a landing tree or grants merge authority.
+Requires Python 3; tree-building modes also need git merge-tree --write-tree
+(Git 2.38+).
 """
 import collections
 import json
@@ -318,6 +323,72 @@ def own_new_records(changed, records, directories, other_tasks):
     return owned
 
 
+def file_proof(changed, records):
+    """Cleanup-only exact files plus additive shared records, without task ownership."""
+    compared = []
+    for path in records:
+        if any(p.startswith(path + '/') for r in (base, head, line) for p in trees[r]):
+            refuse(f'{path}: shared record is a directory')
+    paths = changed | {p for p in records if any(p in trees[r] for r in (head, line))}
+    for path in sorted(paths):
+        h, l = trees[head].get(path), trees[line].get(path)
+        comparison = 'identical'
+        if path in records:
+            raw_base, raw_head, raw_line = [blob(ref, path) for ref in (base, head, line)]
+            if h is None or l is None:
+                refuse(f'{path}: shared record is missing on one side')
+            if records[path] == 'handover':
+                # Require an unchanged base prefix and the exact appended
+                # branch suffix, allowing other suffixes before or after it.
+                for raw in (raw_base, raw_head, raw_line):
+                    handover(path, b'', b'', raw)
+                if not raw_head.startswith(raw_base) or not raw_line.startswith(raw_base):
+                    refuse(f'{path}: shared handover base was rewritten')
+                suffix = raw_head[len(raw_base):]
+                if suffix and (raw_base and not raw_base.endswith(b'\n') or
+                               raw_line[len(raw_base):].count(suffix) != 1):
+                    refuse(f'{path}: branch handover suffix is absent or ambiguous on the line')
+            else:
+                h_index, l_index = index(raw_head, path), index(raw_line, path)
+                if raw_base:
+                    validate_preservation(path, 'task-index', raw_head, raw_base)
+                    b_index = index(raw_base, path)
+                    if b_index[5] is not None and b_index[5] not in h_index[2]:
+                        refuse(f'{path}: branch removes its earlier task entry')
+                    if b_index[1][0] == 'wrapped':
+                        key = b_index[1][1]
+                        if ({k: v for k, v in b_index[0].items() if k != key} !=
+                                {k: v for k, v in h_index[0].items() if k != key}):
+                            refuse(f'{path}: branch changes fields outside the task array')
+                if h_index[1] != l_index[1]:
+                    refuse(f'{path}: task index shape or task array name changed')
+                for identity, span in h_index[2].items():
+                    if l_index[2].get(identity, (None, None, None))[2] != span[2]:
+                        refuse(f'{path}: line loses or rewrites task entry {identity!r}')
+                if h_index[1][0] == 'wrapped':
+                    key = h_index[1][1]
+                    if ({k: v for k, v in h_index[0].items() if k != key} !=
+                            {k: v for k, v in l_index[0].items() if k != key}):
+                        refuse(f'{path}: fields outside the task array differ')
+            comparison = 'shared-containment'
+        else:
+            if h != l:
+                refuse(f'{path}: branch bytes, type or mode differ from the local line')
+            if h:
+                if h[1] != 'blob':
+                    refuse(f'{path}: changed path is not a file blob')
+                git('cat-file', '-e', h[2])
+        def entry(item):
+            return dict(zip(('mode', 'type', 'oid'), item)) if item else None
+        compared.append({'path': path, 'comparison': comparison,
+                         'head': entry(h), 'line': entry(l)})
+    if not changed:
+        refuse('branch has no changed files to prove')
+    print(json.dumps({'schema': 'fm-file-landing-proof.v1', 'task': task,
+                      'head': head, 'line': line, 'base': base,
+                      'files': compared}, sort_keys=True))
+
+
 def write_tree(ref, replacements):
     with tempfile.TemporaryDirectory(prefix='fm-record-replay-') as tmp:
         env = dict(os.environ, GIT_INDEX_FILE=tmp + '/index')
@@ -360,6 +431,9 @@ def run():
             records[path] = kind
     changed = set(trees[base]) | set(trees[head])
     changed = {p for p in changed if trees[base].get(p) != trees[head].get(p)}
+    if prove_files:
+        file_proof(changed, records)
+        return
     replacements = {}
     other_tasks = set()
     if not validate_records:
@@ -421,7 +495,8 @@ if __name__ == '__main__':
         project, task, head, line, config_path = sys.argv[1:6]
         contained = sys.argv[6:] == ['--contained']
         validate_records = sys.argv[6:] == ['--validate-records']
-        if sys.argv[6:] and not (contained or validate_records):
+        prove_files = sys.argv[6:] == ['--file-proof']
+        if sys.argv[6:] and not (contained or validate_records or prove_files):
             refuse('invalid replay arguments')
         base = git('merge-base', head, line).stdout.strip().decode()
         trees = {ref: tree(ref) for ref in (base, head, line)}

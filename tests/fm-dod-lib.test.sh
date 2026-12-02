@@ -867,4 +867,69 @@ test_external_review_done_with_backup_needs_the_copy
 
 test_worker_role_names_skill_and_fallback_file
 
+# Existing shared records use real index shapes and may gain another lane's
+# suffix before this lane's suffix. File proof must still preserve base entries.
+test_file_proof_existing_shared_records() {
+  local shape repo wt head line out
+  for shape in object array wrapped; do
+    repo="$TMP_ROOT/file-proof-$shape-repo"
+    wt="$TMP_ROOT/file-proof-$shape-wt"
+    fm_git_worktree "$repo" "$wt" fm/file-proof
+    mkdir -p "$repo/orchestrator"
+    printf '# Handover\nBase history.\n' > "$repo/HANDOFF.md"
+    python3 - "$repo/orchestrator/tasks.json" "$shape" <<'PYINDEX'
+import json, pathlib, sys
+items = [{'task': 'history', 'value': 'preserved'}]
+value = {v['task']: v for v in items} if sys.argv[2] == 'object' else items
+if sys.argv[2] == 'wrapped':
+    value = {'version': 1, 'tasks': value}
+pathlib.Path(sys.argv[1]).write_text(json.dumps(value) + '\n')
+PYINDEX
+    git -C "$repo" add -A
+    git -C "$repo" commit -qm base-records
+    git -C "$wt" merge -q --ff-only main
+    printf 'task file-proof: delivered.\n' >> "$wt/HANDOFF.md"
+    printf 'finished\n' > "$wt/record.txt"
+    python3 - "$wt/orchestrator/tasks.json" "$shape" <<'PYINDEX'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+value = json.loads(p.read_text())
+items = value['tasks'] if sys.argv[2] == 'wrapped' else value
+own = {'task': 'file-proof', 'value': 'finished'}
+if isinstance(items, dict):
+    items['file-proof'] = own
+else:
+    items.append(own)
+p.write_text(json.dumps(value) + '\n')
+PYINDEX
+    git -C "$wt" add -A
+    git -C "$wt" commit -qm finished-record
+    head=$(git -C "$wt" rev-parse HEAD)
+    # Preserve the base prefix and insert another suffix BEFORE our own.
+    printf '# Handover\nBase history.\nAnother lane: delivered.\ntask file-proof: delivered.\n' > "$repo/HANDOFF.md"
+    cp "$wt/record.txt" "$repo/record.txt"
+    cp "$wt/orchestrator/tasks.json" "$repo/orchestrator/tasks.json"
+    git -C "$repo" add -A
+    git -C "$repo" commit -qm another-carrier
+    line=$(git -C "$repo" rev-parse HEAD)
+    out=$(fm_dod_local_file_proof_in_line "$wt" "$repo" "$head" "$line" file-proof "$repo/absent-config") \
+      || fail "$shape: existing shared records refused: $out"
+    assert_contains "$out" 'shared-containment' "$shape: proof missing comparisons"
+    # Byte-identical rewritten history on both sides still cannot turn this
+    # cleanup option into permission to lose another task's base entry.
+    perl -pi -e 's/preserved/rewritten/' "$wt/orchestrator/tasks.json"
+    git -C "$wt" commit -qam rewrite-history
+    head=$(git -C "$wt" rev-parse HEAD)
+    cp "$wt/orchestrator/tasks.json" "$repo/orchestrator/tasks.json"
+    git -C "$repo" commit -qam carried-rewrite
+    line=$(git -C "$repo" rev-parse HEAD)
+    out=$(fm_dod_local_file_proof_in_line "$wt" "$repo" "$head" "$line" file-proof "$repo/absent-config" 2>&1) \
+      && fail "$shape: file proof accepted rewritten base history"
+    assert_contains "$out" 'history' "$shape: refusal did not identify lost entry"
+  done
+  pass 'file proof handles existing keyed, array and wrapped indexes and interleaved suffixes, but refuses base-entry rewrites'
+}
+
+test_file_proof_existing_shared_records
+
 echo "all fm-dod-lib tests passed"

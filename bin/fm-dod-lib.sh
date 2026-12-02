@@ -984,6 +984,19 @@ fm_dod_local_content_in_line() {  # <worker-copy> <owning-checkout> <head> <line
   return 1
 }
 
+# Explicit cleanup-only proof; stdout is the JSON audit on success. This does
+# not participate in readiness replacement or landing. The Python helper owns
+# the file identity and shared-record containment rules.
+fm_dod_local_file_proof_in_line() (  # <worker> <project> <head> <line> <task> <config>
+  local objects helper
+  objects=$(git -C "$2" rev-parse --path-format=absolute --git-path objects) || return 1
+  case "$objects" in *:*) printf 'owning object path cannot be represented as a Git alternate'; return 1 ;; esac
+  # shellcheck disable=SC2031 # Proof subshells do not change the caller's alternates.
+  export GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}"
+  helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm-local-record-replay.py"
+  python3 "$helper" "$1" "$5" "$3" "$4" "$6" --file-proof
+)
+
 # Why the last supersede rule below refused, one short clause; each rule sets it
 # through fm_dod_supersede_refuse before returning 1, and
 # fm_dod_pin_local_done_head names it in its refusal. It never changes a verdict.

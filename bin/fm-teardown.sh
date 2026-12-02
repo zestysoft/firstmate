@@ -213,7 +213,13 @@
 # leased home releases its durable treehouse lease so the pool slot is freed,
 # never left leased forever. If the treehouse return fails, teardown leaves the
 # leased home and state in place instead of hiding a still-held lease.
-# Usage: fm-teardown.sh <task-id> [--force] [--legacy-record]
+# Usage: fm-teardown.sh <task-id> [--force] [--legacy-record] [--file-proven-landing]
+#   --file-proven-landing requests an audited file-level proof for a clean
+#   local-only ship whose head is not an ancestor of the owning local line.
+#   bin/fm-local-record-replay.py --file-proof owns that proof; its JSON is
+#   saved to data/<id>/file-landing-proof.json before cleanup and re-proved
+#   after process reaping. A successful file proof retains the task branch.
+#   It cannot combine with --force and grants no landing or discard authority.
 #   --force skips ordinary-task dirty and landed-work checks, skips scout report
 #   checks and closes the scout as discarded with no report recorded, and
 #   discards secondmate child work for kind=secondmate. Only use it when the
@@ -547,11 +553,14 @@ ID=$1
 TEARDOWN_LOST_SLOT_EXIT=4
 FORCE=
 LEGACY_RECORD_GIVEN=0
+FILE_PROVEN_LANDING=0
+TEARDOWN_FILE_PROOF_ACCEPTED=0
 shift
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --force) FORCE=--force ;;
     --legacy-record) LEGACY_RECORD_GIVEN=1 ;;
+    --file-proven-landing) FILE_PROVEN_LANDING=1 ;;
     *)
       echo "error: invalid teardown request" >&2
       exit 2
@@ -1338,6 +1347,10 @@ elif [ "$TREEHOUSE_SLOT_LOCK_REQUIRED" = 1 ]; then
 fi
 MODE=$(grep '^mode=' "$META" | cut -d= -f2- || true)
 [ -n "$MODE" ] || MODE=no-mistakes
+if [ "$FILE_PROVEN_LANDING" = 1 ] && { [ "$MODE" != local-only ] || [ "$KIND" != ship ] || [ -n "$FORCE" ]; }; then
+  echo "REFUSED: --file-proven-landing requires a local-only ship without --force; nothing was changed" >&2
+  exit 1
+fi
 BASE_BRANCH=$(grep '^base_branch=' "$META" | cut -d= -f2- || true)
 
 # A record accepted as a legacy incarnation (no spawn_gen, and either
@@ -2204,6 +2217,21 @@ read_worktree_dirt() {
   dirty=$(printf '%s\n' "$dirty_raw" | grep -vE '^\?\? (\.claude/|\.fm-(grok|kimi)-turnend$)' || true)
 }
 
+teardown_record_file_landing_proof() (
+  local directory="$DATA/$ID" target="$DATA/$ID/file-landing-proof.json" tmp
+  if [ -L "$directory" ] || { [ -e "$directory" ] && [ ! -d "$directory" ]; } \
+    || [ -L "$target" ] || { [ -e "$target" ] && [ ! -f "$target" ]; }; then
+    echo "REFUSED: unsafe file landing proof path $target; preserving task" >&2
+    return 1
+  fi
+  mkdir -p "$directory" || return 1
+  tmp=$(mktemp "$directory/.file-landing-proof.XXXXXX") || return 1
+  trap 'rm -f -- "$tmp"' EXIT
+  printf '%s\n' "$1" > "$tmp" || return 1
+  mv -f -- "$tmp" "$target" || return 1
+  printf 'file-level landing proof recorded at %s\n' "$target"
+)
+
 validate_worktree_teardown_safety() {
   local dirty unpushed_raw unpushed DEFAULT unmerged branch head_tree default_tree work_head line_head content_reason
   [ -d "$WT" ] || return 0
@@ -2248,19 +2276,22 @@ validate_worktree_teardown_safety() {
     if git -C "$PROJ" merge-base --is-ancestor "$work_head" "refs/heads/$DEFAULT" 2>/dev/null; then
       unmerged=
     fi
-    # A tree-identical replay may have landed without any of this copy's
-    # commits. Only the entire committed tree, including modes and binary
-    # bytes, is equivalent; dirty work and an unreadable proof still refuse.
-    if [ -z "$dirty" ] && [ -n "$unmerged" ] \
-      && head_tree=$(git -C "$WT" rev-parse --verify --quiet 'HEAD^{tree}') \
-      && default_tree=$(git -C "$PROJ" rev-parse --verify --quiet "refs/heads/$DEFAULT^{tree}") \
-      && [ -n "$head_tree" ] && [ "$head_tree" = "$default_tree" ]; then
-      unmerged=
-    fi
     line_head=$(git -C "$PROJ" rev-parse --verify "refs/heads/$DEFAULT^{commit}") || return 1
     content_reason='working tree is dirty'
     if [ -z "$dirty" ] && [ -n "$unmerged" ]; then
-      if content_reason=$(fm_dod_local_content_in_line "$WT" "$PROJ" "$work_head" "$line_head"); then
+      if [ "$FILE_PROVEN_LANDING" = 1 ]; then
+        if content_reason=$(fm_dod_local_file_proof_in_line "$WT" "$PROJ" "$work_head" "$line_head" "$ID" "$CONFIG/local-landing-records.json" 2>&1); then
+          teardown_record_file_landing_proof "$content_reason" || return 1
+          TEARDOWN_FILE_PROOF_ACCEPTED=1
+          unmerged=
+        fi
+      # A tree-identical replay may have landed without this copy's commits.
+      # Include modes and binary bytes; dirty work and unreadable proofs refuse.
+      elif head_tree=$(git -C "$WT" rev-parse --verify --quiet 'HEAD^{tree}') \
+        && default_tree=$(git -C "$PROJ" rev-parse --verify --quiet "refs/heads/$DEFAULT^{tree}") \
+        && [ -n "$head_tree" ] && [ "$head_tree" = "$default_tree" ]; then
+        unmerged=
+      elif content_reason=$(fm_dod_local_content_in_line "$WT" "$PROJ" "$work_head" "$line_head"); then
         unmerged=
       fi
     fi
@@ -4092,7 +4123,7 @@ if [ "$BACKEND" = orca ] && [ "$KIND" != secondmate ]; then
     branch=$(git -C "$WT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)
     if [ "$branch" != "HEAD" ]; then
       if git -C "$WT" checkout --detach -q 2>/dev/null; then
-        git -C "$WT" branch -D "$branch" >/dev/null 2>&1 || true
+        [ "$TEARDOWN_FILE_PROOF_ACCEPTED" = 1 ] || git -C "$WT" branch -D "$branch" >/dev/null 2>&1 || true
       fi
     fi
     rm -f "$WT/.claude/settings.local.json" "$WT/.opencode/plugins/fm-turn-end.js" \
@@ -4111,7 +4142,7 @@ elif [ -d "$WT" ] && [ "$KIND" != secondmate ]; then
   branch=$(git -C "$WT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)
   if [ "$branch" != "HEAD" ]; then
     if git -C "$WT" checkout --detach -q 2>/dev/null; then
-      git -C "$WT" branch -D "$branch" >/dev/null 2>&1 || true
+      [ "$TEARDOWN_FILE_PROOF_ACCEPTED" = 1 ] || git -C "$WT" branch -D "$branch" >/dev/null 2>&1 || true
     fi
   fi
   # Remove our hook and environment files so a reused pool worktree cannot fire

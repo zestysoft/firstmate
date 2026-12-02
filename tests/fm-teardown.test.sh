@@ -918,6 +918,90 @@ test_local_only_merged_to_local_main_allows() {
   pass "local-only worktree with work merged into local main is torn down (no regression)"
 }
 
+# The lane has a finished record plus shared additions from more than one task.
+# Another lane carries those bytes onto main and adds its own shared entries.
+make_file_proof_case() {
+  local case_dir head replay
+  case_dir=$(make_case "$1")
+  write_meta "$case_dir" local-only ship
+  mkdir -p "$case_dir/wt/orchestrator" "$case_dir/wt/docs"
+  printf '# Handover\n\nEarlier lane: finished.\nTask task-x1: docs/finished.md\n' > "$case_dir/wt/HANDOFF.md"
+  printf '[{"task":"earlier-lane"},{"task":"task-x1","record":"docs/finished.md"}]\n' > "$case_dir/wt/orchestrator/tasks.json"
+  printf '# Finished record\nExact delivered bytes.\n' > "$case_dir/wt/docs/finished.md"
+  git -C "$case_dir/wt" add -A
+  git -C "$case_dir/wt" -c user.email=t@t -c user.name=t commit -qm 'finish with shared records'
+  head=$(git -C "$case_dir/wt" rev-parse HEAD)
+  replay=$(git -C "$case_dir/project" -c user.email=t@t -c user.name=t commit-tree "$head^{tree}" -p main -m 'another lane carries finished files')
+  git -C "$case_dir/project" merge -q --ff-only "$replay"
+  printf 'Later lane: finished.\n' >> "$case_dir/project/HANDOFF.md"
+  printf '[{"task":"earlier-lane"},{"task":"task-x1","record":"docs/finished.md"},{"task":"later-lane"}]\n' > "$case_dir/project/orchestrator/tasks.json"
+  git -C "$case_dir/project" add -A
+  git -C "$case_dir/project" -c user.email=t@t -c user.name=t commit -qm 'extra shared entries'
+  git -C "$case_dir/project" merge-base --is-ancestor "$head" main && fail 'file-proof fixture has landed ancestry'
+  printf '%s\n' "$case_dir"
+}
+
+test_local_only_stated_file_proof_allows() {
+  local case_dir rc=0 head line
+  case_dir=$(make_file_proof_case file-proof)
+  head=$(git -C "$case_dir/wt" rev-parse HEAD)
+  line=$(git -C "$case_dir/project" rev-parse main)
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 1 "$rc" 'file proof must remain explicit'
+  assert_refusal_retained_task_state "$case_dir" implicit-file-proof "$head"
+  rc=0
+  run_teardown "$case_dir" --file-proven-landing > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 0 "$rc" "stated file-level proof should allow cleanup: $(cat "$case_dir/stderr")"
+  assert_absent "$case_dir/state/task-x1.meta" 'file proof did not retire task'
+  [ "$(git -C "$case_dir/project" rev-parse main)" = "$line" ] || fail 'file proof moved main'
+  [ "$(git -C "$case_dir/project" rev-parse refs/heads/fm/task-x1)" = "$head" ] || fail 'file proof deleted or moved branch'
+  python3 - "$case_dir/data/task-x1/file-landing-proof.json" "$head" "$line" "$case_dir/project" <<'PYPROOF' || fail 'file proof omitted compared paths or hashes'
+import json, subprocess, sys
+proof = json.load(open(sys.argv[1]))
+assert proof['head'] == sys.argv[2] and proof['line'] == sys.argv[3]
+rows = {row['path']: row for row in proof['files']}
+assert set(rows) == {'HANDOFF.md', 'orchestrator/tasks.json', 'docs/finished.md'}
+for path, row in rows.items():
+    for side, ref in [('head', sys.argv[2]), ('line', sys.argv[3])]:
+        expected = subprocess.check_output(['git', '-C', sys.argv[4], 'rev-parse', ref + ':' + path]).decode().strip()
+        assert row[side]['oid'] == expected
+        assert row[side]['mode'] == '100644'
+assert rows['docs/finished.md']['head'] == rows['docs/finished.md']['line']
+assert rows['HANDOFF.md']['comparison'] == 'shared-containment'
+assert rows['orchestrator/tasks.json']['comparison'] == 'shared-containment'
+PYPROOF
+  pass 'explicit file proof retires a different-commit replay with extra shared entries, records hashes and preserves branch'
+}
+
+test_local_only_stated_file_proof_refusals() {
+  local case_dir change head rc
+  for change in bytes mode binary missing-record handover-loss index-rewrite index-missing malformed-config dirty-tracked dirty-untracked; do
+    case_dir=$(make_file_proof_case "file-proof-$change")
+    case "$change" in
+      bytes) printf 'different\n' > "$case_dir/project/docs/finished.md" ;;
+      mode) chmod +x "$case_dir/project/docs/finished.md" ;;
+      binary) printf '\000different\n' > "$case_dir/project/docs/finished.md" ;;
+      missing-record) git -C "$case_dir/project" rm -q docs/finished.md ;;
+      handover-loss) printf '# Handover\nTask task-x1: docs/finished.md\nLater lane: finished.\n' > "$case_dir/project/HANDOFF.md" ;;
+      index-rewrite) printf '[{"task":"earlier-lane","rewritten":true},{"task":"task-x1","record":"docs/finished.md"},{"task":"later-lane"}]\n' > "$case_dir/project/orchestrator/tasks.json" ;;
+      index-missing) printf '[{"task":"earlier-lane"},{"task":"later-lane"}]\n' > "$case_dir/project/orchestrator/tasks.json" ;;
+      malformed-config) printf '{broken' > "$case_dir/config/local-landing-records.json" ;;
+      dirty-tracked) printf 'uncommitted\n' >> "$case_dir/wt/docs/finished.md" ;;
+      dirty-untracked) printf 'uncommitted\n' > "$case_dir/wt/unsaved.txt" ;;
+    esac
+    git -C "$case_dir/project" add -A
+    git -C "$case_dir/project" -c user.email=t@t -c user.name=t commit -q --allow-empty -m 'line proof candidate'
+    head=$(git -C "$case_dir/wt" rev-parse HEAD)
+    rc=0
+    run_teardown "$case_dir" --file-proven-landing > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+    expect_code 1 "$rc" "file proof must refuse $change"
+    assert_refusal_retained_task_state "$case_dir" "$change" "$head"
+    assert_absent "$case_dir/data/task-x1/file-landing-proof.json" "$change: refusal published a proof"
+  done
+  pass 'stated file proof refuses changed bytes, modes, binary, missing files, shared loss, malformed config and dirty work'
+}
+
+
 # A pool clone has its own stale main. Only the owning checkout advances;
 # another landed commit makes its tree differ, excluding the replay fallback.
 test_owning_checkout_ancestry_not_pool_refs() {
@@ -6764,6 +6848,8 @@ test_hidden_untracked_work_refuses_before_return
 test_content_fallback_git_capability_boundary
 test_work_written_at_reap_boundary_is_preserved
 test_status_archive_opt_in
+test_local_only_stated_file_proof_allows
+test_local_only_stated_file_proof_refusals
 test_record_hygiene_archive_survives_status_archive_prune
 test_record_export_config_absent_never_reads_the_exporter
 test_record_export_unopted_symlinked_config_does_not_block_teardown
