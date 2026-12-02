@@ -372,8 +372,13 @@
 #   diverged also keep origin's tip, with a note counting both sides. The
 #   primary's commit is read from the local object store, so nothing more is
 #   fetched, and every base this picks contains origin's tip, so the reset
-#   discards nothing the origin-only rule would have kept. When no origin
-#   configuration is detected, spawn skips that remote freshness check and
+#   discards nothing the origin-only rule would have kept. For Firstmate's own
+#   lineage only, a local-only ship without --base-branch always uses the local
+#   default branch, without the opt-in or containment requirement: that is the
+#   line this job lands onto, even when the published template has diverged.
+#   The same isolation, clean-slot, fetch and default-resolution refusals apply.
+#   When no origin configuration is detected, spawn skips that remote
+#   freshness check and
 #   launches from the clean worktree's current HEAD. Relaunch reuses the
 #   recorded worktree without fetching or resetting its base. An unreachable
 #   detected origin, unresolved default branch, or non-clean worktree refuses
@@ -4775,7 +4780,7 @@ spawn_worktree_has_origin_config() { # <worktree>
   return 1
 }
 
-# The opt-in half of the base rule the header owns: return 0 and set
+# The primary-checkout half of the base rule the header owns: return 0 and set
 # SPAWN_PRIMARY_BASE_REV when <project>'s own <default> should be this fresh
 # slot's base instead of origin's tip <origin-rev>. A pool slot shares the
 # primary checkout's object store, so reading that commit fetches nothing, and a
@@ -4788,6 +4793,14 @@ spawn_base_from_primary_checkout() { # <worktree> <project> <default> <origin-re
     return 1
   fi
   primary_rev=$(git -C "$project" rev-parse --verify --quiet "refs/heads/$default^{commit}" 2>/dev/null) || return 1
+  # This repository's local-only jobs land on its local line even when that
+  # line has diverged from the published template. Other projects keep the
+  # opt-in containment rule below.
+  if [ "$mode" = local-only ] && fm_role_self_repo "$project" "$FM_ROOT"; then
+    GIT_NO_LAZY_FETCH=1 git -C "$worktree" cat-file -e "$primary_rev^{commit}" 2>/dev/null || return 1
+    SPAWN_PRIMARY_BASE_REV=$primary_rev
+    return 0
+  fi
   ahead=$(git -C "$worktree" rev-list --count "$origin_rev..$primary_rev" 2>/dev/null) || return 1
   behind=$(git -C "$worktree" rev-list --count "$primary_rev..$origin_rev" 2>/dev/null) || return 1
   [ "$ahead" -gt 0 ] || return 1
@@ -4846,7 +4859,8 @@ freshen_spawn_worktree_base() { # <worktree> <base-branch> <project> <mode>; 2 w
     return 1
   }
   reset_ref=$target
-  if [ -z "$base" ] && [ -e "$CONFIG/spawn-base-primary-checkout" ] \
+  if [ -z "$base" ] && { [ -e "$CONFIG/spawn-base-primary-checkout" ] \
+    || { [ "$mode" = local-only ] && fm_role_self_repo "$project" "$FM_ROOT"; }; } \
     && spawn_base_from_primary_checkout "$worktree" "$project" "$default" "$expected" "$mode"; then
     target="$default in the primary checkout"
     expected=$SPAWN_PRIMARY_BASE_REV

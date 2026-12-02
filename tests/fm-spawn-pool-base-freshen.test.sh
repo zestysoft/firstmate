@@ -1378,6 +1378,82 @@ test_opt_in_still_refuses_an_unclean_slot_first() {
   pass "with the opt-in an unclean slot is still refused, untouched, before any base is chosen"
 }
 
+# Import the code root's root commit so the fixture exercises the public
+# self-lineage check without altering the real repository or its pool.
+mark_firstmate_lineage() {
+  local root_commit
+  root_commit=$(git -C "$ROOT" rev-list --max-parents=0 HEAD | head -1)
+  git -C "$PROJECT_DIR" fetch --quiet "$ROOT" "$root_commit"
+}
+
+test_self_local_only_uses_the_landing_line() {
+  local shape rec id out status tip review landings
+  for shape in leading diverged trailing; do
+    id="pool-self-$shape"
+    landings=2
+    [ "$shape" != trailing ] || landings=0
+    rec=$(make_local_landing_case "self-$shape" "$id" "$landings")
+    read_case_record "$rec"
+    mark_firstmate_lineage
+    if [ "$shape" != leading ]; then
+      push_forge_only_commit
+    fi
+    tip=$(git -C "$PROJECT_DIR" rev-parse main)
+    out=$(spawn_delivery "$id" local-only)
+    status=$?
+    expect_code 0 "$status" "$shape: self local-only spawn should launch"$'\n'"$out"
+    [ "$(git -C "$POOL_DIR" rev-parse HEAD)" = "$tip" ] \
+      || fail "$shape: self local-only spawn missed the local landing line"
+    git -C "$POOL_DIR" merge-base --is-ancestor "$tip" HEAD \
+      || fail "$shape: newest local landing is absent from worker history"
+    git -C "$POOL_DIR" checkout --quiet -b "fm/$id"
+    printf 'worker result\n' > "$POOL_DIR/task-change.txt"
+    git -C "$POOL_DIR" add task-change.txt
+    git -C "$POOL_DIR" -c user.name='Firstmate Tests' -c user.email='tests@example.invalid' commit -qm worker
+    review=$(FM_ROOT_OVERRIDE="$ROOT" FM_STATE_OVERRIDE="$HOME_DIR/state" FM_CONFIG_OVERRIDE="$HOME_DIR/config" \
+      "$ROOT/bin/fm-review-diff.sh" "$id" --stat 2>/dev/null)
+    assert_contains "$review" 'diff base: main' "$shape: self review lost its landing anchor"
+    assert_contains "$review" 'task-change.txt' "$shape: self review lost worker changes"
+    assert_not_contains "$review" 'landed-' "$shape: self review attributed earlier landings to worker"
+    assert_not_contains "$review" 'forge-only.txt' "$shape: self review included forge divergence"
+    pass "Firstmate local-only $shape slot starts at newest local landing and reviews only worker changes"
+  done
+}
+
+test_self_local_only_preserves_dirty_slots() {
+  local kind rec id out status before before_status before_fetch
+  for kind in tracked staged untracked; do
+    id="pool-self-dirty-$kind"
+    rec=$(make_local_landing_case "self-dirty-$kind" "$id" 2)
+    read_case_record "$rec"
+    mark_firstmate_lineage
+    push_forge_only_commit
+    case $kind in
+      tracked | staged)
+        printf 'uncommitted work\n' >> "$POOL_DIR/README.md"
+        [ "$kind" != staged ] || git -C "$POOL_DIR" add README.md
+        ;;
+      untracked) printf 'uncommitted work\n' > "$POOL_DIR/uncommitted.txt" ;;
+    esac
+    before=$(git -C "$POOL_DIR" rev-parse HEAD)
+    before_status=$(git -C "$POOL_DIR" status --porcelain)
+    before_fetch=$(cat "$PROJECT_DIR/.git/FETCH_HEAD")
+    out=$(spawn_delivery "$id" local-only)
+    status=$?
+    [ "$status" -ne 0 ] || fail "$kind: self spawn accepted uncommitted work"
+    assert_contains "$out" 'refusing to discard uncommitted work' "$kind: wrong refusal"
+    [ "$(git -C "$POOL_DIR" rev-parse HEAD)" = "$before" ] || fail "$kind: dirty HEAD moved"
+    [ "$(git -C "$POOL_DIR" status --porcelain)" = "$before_status" ] || fail "$kind: dirty index or files changed"
+    if [ "$kind" = untracked ]; then
+      assert_grep 'uncommitted work' "$POOL_DIR/uncommitted.txt" "$kind: work lost"
+    else
+      assert_grep 'uncommitted work' "$POOL_DIR/README.md" "$kind: work lost"
+    fi
+    [ "$(cat "$PROJECT_DIR/.git/FETCH_HEAD")" = "$before_fetch" ] || fail "$kind: dirty refusal fetched origin"
+    pass "Firstmate local-only $kind changes survive refusal with HEAD and index untouched"
+  done
+}
+
 test_remote_seeded_home_spawns_from_treehouse_pool
 test_pool_slot_claim_follows_the_spawn_outcome
 test_refused_launch_leaves_the_pool_for_a_retry_and_a_second_task
@@ -1410,5 +1486,8 @@ test_default_keeps_origin_tip_while_the_primary_leads
 test_opt_in_base_follows_the_delivery_and_the_review_follows_the_base
 test_opt_in_keeps_a_named_base_branch_on_origin
 test_opt_in_still_refuses_an_unclean_slot_first
+
+test_self_local_only_uses_the_landing_line
+test_self_local_only_preserves_dirty_slots
 
 echo "# all fm-spawn-pool-base-freshen tests passed"

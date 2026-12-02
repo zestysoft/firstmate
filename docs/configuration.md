@@ -1186,7 +1186,10 @@ The flag is a home-local supervision preference and is not inherited by secondma
 ## Spawn base from the primary checkout (config/spawn-base-primary-checkout)
 
 The optional local, gitignored `config/spawn-base-primary-checkout` presence flag opts this home into a default-off base for fresh task worktrees on projects that land work locally.
-Without it, every fresh ship or scout worktree on a project with an origin remote resets to `origin/<default>`, or to `origin/<base>` for a named base branch.
+Except for Firstmate's own local-only jobs described below, fresh ship or scout worktrees without it on projects with an origin remote reset to `origin/<default>`, or to `origin/<base>` for a named base branch.
+
+Firstmate's own local-only jobs without a named base always start from and are reviewed against the local default branch, including when it diverges from origin, because that is their landing line.
+This exception uses the lineage check in `bin/fm-role-lib.sh`; other repositories retain the opt-in rules below.
 
 ### Which tasks it changes
 

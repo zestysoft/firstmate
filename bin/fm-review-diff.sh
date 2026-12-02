@@ -21,6 +21,8 @@
 # it. Equal merge bases anchor on the local <default>, as does a local <default>
 # that already contains the branch, whose empty review says why; two unrelated
 # merge bases are reported and anchor there too.
+# For a local-only task on Firstmate's own lineage without base_branch=, the
+# local default branch is always the anchor, matching fm-spawn.sh's base rule.
 # When state/<id>.meta records pr= as a GitHub pull-request URL, a Forgejo
 # pull-request URL (addressed /pulls/<n> but served by the instance as the
 # same refs/pull/<n>/head ref), or a bare number for an open PR, the compare
@@ -219,7 +221,12 @@ if git -C "$PROJ" remote get-url origin >/dev/null 2>&1; then
   # origin/<default> stale on some Git versions and only refresh FETCH_HEAD.
   git -C "$WT" fetch origin "+refs/heads/$DEFAULT:refs/remotes/origin/$DEFAULT" --quiet
   BASE="origin/$DEFAULT"
-  if [ -z "$RECORDED_BASE" ] && [ -e "$CONFIG/spawn-base-primary-checkout" ]; then
+  # shellcheck source=bin/fm-role-lib.sh
+  . "$SCRIPT_DIR/fm-role-lib.sh"
+  MODE=$(grep '^mode=' "$META" | tail -1 | cut -d= -f2- || true)
+  if [ -z "$RECORDED_BASE" ] && [ "$MODE" = local-only ] && fm_role_self_repo "$PROJ" "$FM_ROOT"; then
+    BASE=$DEFAULT
+  elif [ -z "$RECORDED_BASE" ] && [ -e "$CONFIG/spawn-base-primary-checkout" ]; then
     # shellcheck source=bin/fm-dod-lib.sh
     . "$SCRIPT_DIR/fm-dod-lib.sh"
     MODE=$(grep '^mode=' "$META" | tail -1 | cut -d= -f2- || true)
