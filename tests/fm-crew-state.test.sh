@@ -2709,6 +2709,9 @@ test_local_only_reapplied_done_relatches_head() {
       assert_not_contains "$out" "state: done" "a resolution that drops main's row must not read done"
       assert_contains "$out" "done claim refused: local-only done head could not be recorded" \
         "the refusal must name the head it kept"
+      assert_contains "$out" 'ledger.json drops main line' 'the refusal must name the file losing a main line'
+      assert_contains "$out" '"row": "main1"' 'the refusal must name the missing main row'
+      assert_contains "$out" 'readiness cannot claim the local line is preserved' 'the refusal must explain the unproved claim'
       kept=$first
     fi
     FM_STATE_OVERRIDE="$d/state" FM_ROOT_OVERRIDE="$d" bash -c \

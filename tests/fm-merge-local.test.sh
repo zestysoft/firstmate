@@ -1253,7 +1253,7 @@ PYFIX
 
 
 # Replay the finished files verbatim, rather than resolve the shared records.
-# Readiness can recognize this identity; landing must still reject record loss.
+# Readiness and landing must both reject the lost main-line records.
 replay_identical_record_files() {
   printf 'unrelated landed content\n' > "$PROJ/unrelated.txt"
   git -C "$PROJ" add unrelated.txt
@@ -1269,7 +1269,7 @@ replay_identical_record_files() {
     || fail 'fixture did not retain unrelated line changes'
 }
 
-test_newer_identical_record_replay_replaces_head() {
+test_identical_record_replay_losing_main_refuses() {
   local shape out rc
   for shape in object array wrapped; do
     make_record_case "identical-$shape" HANDOFF.md orchestrator/tasks.json "$shape"
@@ -1277,19 +1277,40 @@ test_newer_identical_record_replay_replaces_head() {
     fm_dod_local_done_head_rebased "$META" local-task "$X" "$Y" && fail 'fixture already passes rebase proof'
     fm_dod_local_done_head_continues "$META" local-task "$X" "$Y" && fail 'fixture already passes continuation proof'
     fm_dod_local_done_head_reapplied "$META" local-task "$X" "$Y" && fail 'fixture already passes re-application proof'
-    record_done 1790000200 || fail "$shape: newer identical replay was refused"
-    [ "$(fm_dod_local_done_head "$META")" = "$Y" ] || fail "$shape: replay head was not recorded"
-    [ "$(fm_dod_local_done_at "$META")" = 1790000200 ] || fail "$shape: newer stamp was not recorded"
+    cp "$META" "$CASE/before-report"
+    out=$(record_done 1790000200) && fail "$shape: identical replay lost main records but read ready"
+    assert_contains "$out" "HANDOFF.md drops main line '## lane-two'" 'readiness did not name the missing main line'
+    assert_contains "$out" 'readiness cannot claim the local line is preserved' 'readiness did not explain the refused claim'
+    cmp "$CASE/before-report" "$META" || fail "$shape: refused replay changed readiness"
     rc=0
     out=$(land 2>&1) || rc=$?
     [ "$rc" -ne 0 ] || fail "$shape: landing lost shared records"
-    assert_contains "$out" 'Keep second lane exactly.' 'landing did not name the lost record line'
+    assert_contains "$out" 'conflicts with the current main' 'landing did not retain the earlier readiness head'
     cmp "$CASE/line-note" "$PROJ/$HOFF" || fail 'landing changed shared handover'
     cmp "$CASE/line-index" "$PROJ/$TINDEX" || fail 'landing changed shared index'
     [ "$(git -C "$PROJ" rev-parse HEAD)" = "$BASE" ] || fail 'refused landing moved line'
     [ "$(cat "$WT/unrelated.txt")" = 'unrelated landed content' ] || fail 'replay lost unrelated path'
   done
-  pass 'newer identical file replays refresh readiness for all index shapes while landing still refuses record loss'
+  pass 'identical file replays losing main lines refuse readiness and landing for all index shapes'
+}
+
+test_identical_replay_preserving_main_is_ready() {
+  make_case identical-preserved
+  record_done || fail 'first identical replay report refused'
+  printf 'other lane\n' > "$PROJ/other.txt"
+  git -C "$PROJ" add other.txt
+  git -C "$PROJ" commit -qm 'main adds unrelated content'
+  BASE=$(git -C "$PROJ" rev-parse HEAD)
+  git -C "$WT" reset -q --hard main
+  git -C "$WT" restore --source="$X" --staged --worktree -- approved.txt
+  git -C "$WT" commit -qm 'replay identical finished file preserving main'
+  Y=$(git -C "$WT" rev-parse HEAD)
+  git -C "$PROJ" diff --quiet "$X" "$Y" -- approved.txt || fail 'finished file differs'
+  record_done 1790000200 || fail 'identical replay preserving main was refused'
+  [ "$(fm_dod_local_done_head "$META")" = "$Y" ] || fail 'preserved replay head not recorded'
+  land >/dev/null || fail 'preserved identical replay did not land'
+  [ "$(cat "$PROJ/other.txt")" = 'other lane' ] || fail 'identical replay lost main content'
+  pass 'a genuinely identical replay preserving main still refreshes readiness and lands'
 }
 
 test_identical_record_replay_requires_newer_report() {
@@ -1884,7 +1905,7 @@ test_record_replay_freeform_markdown() {
 }
 
 fm_test_run test_project_record_directory test_project_record_directory_refusals test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \
-  test_newer_identical_record_replay_replaces_head test_identical_record_replay_requires_newer_report \
+  test_identical_record_replay_losing_main_refuses test_identical_replay_preserving_main_is_ready test_identical_record_replay_requires_newer_report \
   test_different_record_replay_keeps_head test_identical_record_replay_missing_heads_refuse \
   test_fast_forward_index_shapes_preserve_other_lanes test_record_index_shapes_preserve_other_lanes test_record_index_shapes_refuse_bad_entries test_record_replay_freeform_markdown test_record_replay_branch_race_refuses test_new_shared_files_fast_forward test_record_replay_preserves_new_line_only_index test_fast_forward_record_loss_refuses test_stale_record_replay_lands_and_contains test_record_replay_refuses_lost_lines_and_objects \
   test_record_replay_configuration_and_bad_records test_newer_report_of_already_landed_rebase test_two_tasks_cannot_undo_a_same_tree_landing test_branch_advance_does_not_change_approval \

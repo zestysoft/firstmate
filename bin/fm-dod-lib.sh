@@ -1247,9 +1247,10 @@ fm_dod_local_done_head_reapplied() {  # <meta> <id> <old> <new>
 # changed from its own fork point on the current default branch. Unrelated line
 # changes are excluded; extra paths, deletions, bytes and modes must all agree.
 # Both commits must exist in the owning clone and the recorded change must be
-# nonempty. This proves readiness identity only; landing still checks losses.
+# nonempty. Lines added by the local line must survive too; identity alone
+# cannot prove readiness when a replay loses another lane's content.
 fm_dod_local_done_head_content_identical() (  # <meta> <id> <old> <new>
-  local old=$3 new=$4 project tip old_base new_base paths path
+  local old=$3 new=$4 project tip old_base new_base paths path missing
   fm_dod_supersede_common "$1" "$2" "$new" || return 1
   project=$FM_DOD_SUPERSEDE_PROJECT tip=$FM_DOD_SUPERSEDE_TIP
   git -C "$project" cat-file -e "$old^{commit}" 2>/dev/null || return 1
@@ -1264,6 +1265,35 @@ fm_dod_local_done_head_content_identical() (  # <meta> <id> <old> <new>
   while IFS= read -r -d '' path; do
     git -C "$project" --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none \
       "$old" "$new" -- "$path" || return 1
+    git -C "$project" --literal-pathspecs diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none \
+      "$old_base" "$tip" -- "$path" && continue
+    # A deleted path contributes no new lines; changed non-text content cannot
+    # supply this preservation proof and must use another readiness rule.
+    git -C "$project" cat-file -e "$tip:$path" 2>/dev/null || continue
+    fm_dod_text_file_at "$project" "$tip" "$path" && fm_dod_text_file_at "$project" "$new" "$path" || return 1
+    missing=$({
+      git -C "$project" cat-file blob "$old_base:$path" 2>/dev/null | awk '{ print "b " $0 }'
+      git -C "$project" cat-file blob "$tip:$path" | awk '{ print "t " $0 }'
+      git -C "$project" cat-file blob "$new:$path" | awk '{ print "n " $0 }'
+    } | LC_ALL=C awk '
+      {
+        side = substr($0, 1, 1); line = substr($0, 3)
+        sub(/[ \t\r]+$/, "", line); sub(/,$/, "", line); sub(/[ \t\r]+$/, "", line)
+        if (!(line in seen)) order[++n] = line
+        seen[line] = 1; count[side, line]++
+      }
+      END {
+        for (i = 1; i <= n; i++) {
+          line = order[i]
+          if (count["t", line] > count["b", line] && count["n", line] < count["t", line]) {
+            print "line \047" substr(line, 1, 120) "\047"; exit
+          }
+        }
+      }')
+    if [ -n "$missing" ]; then
+      printf "%s drops %s %s; readiness cannot claim the local line is preserved" "$path" "$FM_DOD_SUPERSEDE_DEFAULT" "$missing"
+      return 1
+    fi
   done < "$paths"
 )
 
@@ -1332,14 +1362,14 @@ fm_dod_pin_local_done_head() (  # <state> <id> <meta> <sha> <captured-meta> <rep
       # A replay may already be on the line under another commit name, or keep
       # identical task files on a moved line. Landing independently refuses any
       # loss of records or paths the line gained.
-      local line_project line_default line_tip
+      local line_project line_default line_tip why_identical
       line_project=$(fm_dod_meta_value "$live" project)
       line_default=$(fm_dod_project_default_branch "$line_project") || return 1
       line_tip=$(git -C "$line_project" rev-parse "refs/heads/$line_default") || return 1
       if { fm_dod_supersede_common "$live" "$id" "$sha" \
         && fm_dod_local_content_in_line "$line_project" "$line_project" "$pinned" "$line_tip" >/dev/null \
         && fm_dod_local_content_in_line "$line_project" "$line_project" "$sha" "$line_tip" >/dev/null; } \
-        || fm_dod_local_done_head_content_identical "$live" "$id" "$pinned" "$sha"; then
+        || why_identical=$(fm_dod_local_done_head_content_identical "$live" "$id" "$pinned" "$sha"); then
         : # Both reports carry the same task content.
       else
         local why_rebase why_continue
@@ -1351,6 +1381,7 @@ fm_dod_pin_local_done_head() (  # <state> <id> <meta> <sha> <captured-meta> <rep
           if [ -n "$why_continue" ] && ! fm_dod_local_done_head_reapplied "$live" "$id" "$pinned" "$sha"; then
             printf 'it differs from recorded head %s and carries it forward by none of the accepted ways: not a rebase (%s); not a continuation (%s); not a re-application (%s)' \
               "$pinned" "$why_rebase" "$why_continue" "$FM_DOD_SUPERSEDE_REFUSAL"
+            [ -z "$why_identical" ] || printf '; not content-identical readiness (%s)' "$why_identical"
             return 1
           fi
         fi
