@@ -29,6 +29,9 @@ A lane parked on review (`bin/fm-park.sh`) has no agent and relaunches itself on
 
 Tear down any other ship task only after landing is confirmed.
 A teardown refusal for uncommitted or unlanded work is a stop-and-investigate result, never an obstacle to bypass.
+Preservation ruling (2026-12-02): shared append-only records require byte identity and line preservation, while shared code reconciliation must retain both changes' constructs and pass the tests each side shipped.
+That distinction guides worker reconciliation; it grants no exception to the automated readiness, landing or cleanup guards.
+The cleanup-only file proof in the [`fm-local-record-replay.py` header](../../../bin/fm-local-record-replay.py) still refuses changed code bytes even when the behaviours survive a merge; retain the branch and route reconciliation through the worker's existing delivery contract.
 Never force teardown without explicit discard authority.
 After successful teardown, record completion, retain only the configured recent Done history, and re-evaluate queued work whose blockers and time gates have cleared.
 

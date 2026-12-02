@@ -86,6 +86,9 @@
 # the line gained do not count against it.
 # The owning checkout's local branch, not the worker copy's or origin's
 # possibly older branch, owns this proof.
+# A local ancestry refusal lists only commits outside that exact line head,
+# independently of the remote-reachability check; a file-proof refusal names
+# the attempted proof and its reason.
 # Safety is proved again after task processes are reaped, before backlog-close
 # publication, branch deletion, or worktree return.
 # Scout tasks (kind=scout in meta) carve out of that check: their worktree is
@@ -2232,6 +2235,24 @@ teardown_record_file_landing_proof() (
   printf 'file-level landing proof recorded at %s\n' "$target"
 )
 
+# Diagnostic only: both operands are the snapshots used by the safety proof.
+# Read through the owning object store for independent pool copies, without
+# fetching or changing either copy. Failure to list commits never changes the
+# refusal, and remote-only history must not be mislabeled as absent from main.
+teardown_report_local_ancestry_failure() (
+  local work_head=$1 line_head=$2 default=$3 objects commits
+  printf 'ancestry check failed: %s is not proven on %s refs/heads/%s (%s).\n' \
+    "$work_head" "$PROJ" "$default" "$line_head" >&2
+  objects=$(git -C "$PROJ" rev-parse --path-format=absolute --git-path objects) || return 0
+  case "$objects" in *:*) echo 'Could not enumerate commits outside the local line: invalid object alternate path.' >&2; return 0 ;; esac
+  if commits=$(GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}" \
+    git -C "$WT" log --oneline "$work_head" --not "$line_head" -- 2>/dev/null); then
+    printf 'commits not yet on %s:\n%s\n' "$default" "$(printf '%s\n' "$commits" | head -5)" >&2
+  else
+    echo 'Could not enumerate commits outside the local line; preserving task.' >&2
+  fi
+)
+
 validate_worktree_teardown_safety() {
   local dirty unpushed_raw unpushed DEFAULT unmerged branch head_tree default_tree work_head line_head content_reason
   [ -d "$WT" ] || return 0
@@ -2272,11 +2293,11 @@ validate_worktree_teardown_safety() {
     # Pool copies can have independent refs. The owning checkout's default
     # branch, rather than the worker copy's stale namesake, proves ancestry.
     work_head=$(git -C "$WT" rev-parse --verify 'HEAD^{commit}') || return 1
+    line_head=$(git -C "$PROJ" rev-parse --verify "refs/heads/$DEFAULT^{commit}") || return 1
     unmerged=$unpushed
-    if git -C "$PROJ" merge-base --is-ancestor "$work_head" "refs/heads/$DEFAULT" 2>/dev/null; then
+    if git -C "$PROJ" merge-base --is-ancestor "$work_head" "$line_head" 2>/dev/null; then
       unmerged=
     fi
-    line_head=$(git -C "$PROJ" rev-parse --verify "refs/heads/$DEFAULT^{commit}") || return 1
     content_reason='working tree is dirty'
     if [ -z "$dirty" ] && [ -n "$unmerged" ]; then
       if [ "$FILE_PROVEN_LANDING" = 1 ]; then
@@ -2284,11 +2305,13 @@ validate_worktree_teardown_safety() {
           teardown_record_file_landing_proof "$content_reason" || return 1
           TEARDOWN_FILE_PROOF_ACCEPTED=1
           unmerged=
+        else
+          content_reason="audited file-level proof failed: $content_reason"
         fi
       # A tree-identical replay may have landed without this copy's commits.
       # Include modes and binary bytes; dirty work and unreadable proofs refuse.
       elif head_tree=$(git -C "$WT" rev-parse --verify --quiet 'HEAD^{tree}') \
-        && default_tree=$(git -C "$PROJ" rev-parse --verify --quiet "refs/heads/$DEFAULT^{tree}") \
+        && default_tree=$(git -C "$PROJ" rev-parse --verify --quiet "$line_head^{tree}") \
         && [ -n "$head_tree" ] && [ "$head_tree" = "$default_tree" ]; then
         unmerged=
       elif content_reason=$(fm_dod_local_content_in_line "$WT" "$PROJ" "$work_head" "$line_head"); then
@@ -2298,7 +2321,7 @@ validate_worktree_teardown_safety() {
     if [ -n "$dirty" ] || [ -n "$unmerged" ]; then
       echo "REFUSED: local-only worktree $WT has work not yet merged into $DEFAULT and not on any remote." >&2
       [ -n "$dirty" ] && report_worktree_dirt "$dirty"
-      [ -n "$unmerged" ] && printf 'ancestry check failed: %s is not proven on %s refs/heads/%s; commits not yet on %s:\n%s\n' "$work_head" "$PROJ" "$DEFAULT" "$DEFAULT" "$unmerged" >&2
+      [ -z "$unmerged" ] || teardown_report_local_ancestry_failure "$work_head" "$line_head" "$DEFAULT"
       printf 'content check compared worker %s with owning %s refs/heads/%s (%s): %s.\n' "$work_head" "$PROJ" "$DEFAULT" "$line_head" "${content_reason:-proof unavailable}" >&2
       report_remote_refresh_failure
       echo "Merge the branch into local $DEFAULT first (bin/fm-merge-local.sh after the captain approves), or push to a fork/remote, or get the captain's explicit OK to discard, then --force." >&2

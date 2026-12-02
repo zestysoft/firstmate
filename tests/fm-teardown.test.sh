@@ -1001,6 +1001,55 @@ test_local_only_stated_file_proof_refusals() {
   pass 'stated file proof refuses changed bytes, modes, binary, missing files, shared loss, malformed config and dirty work'
 }
 
+test_local_only_unmerged_diagnostic_excludes_landed_commits() {
+  local case_dir head common rc=0 n
+  case_dir=$(make_case unmerged-diagnostic)
+  write_meta "$case_dir" local-only ship
+  # These unpublished commits are already on the owning local line. They
+  # must not be relabeled as unmerged merely because no remote contains them.
+  for n in 1 2 3 4; do
+    git -C "$case_dir/project" -c user.email=t@t -c user.name=t \
+      commit -q --allow-empty -m "already-landed-common-$n"
+  done
+  common=$(git -C "$case_dir/project" rev-parse main)
+  git -C "$case_dir/wt" merge -q --ff-only main
+  wt_commit_file "$case_dir" unlanded.txt absent 'unlanded-worker-change'
+  head=$(git -C "$case_dir/wt" rev-parse HEAD)
+  git -C "$case_dir/project" merge-base --is-ancestor "$common" main || fail 'common history not on line'
+  git -C "$case_dir/project" merge-base --is-ancestor "$head" main && fail 'worker head already on line'
+  run_teardown "$case_dir" --file-proven-landing > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 1 "$rc" 'unlanded worker files must still refuse'
+  assert_refusal_retained_task_state "$case_dir" unmerged-diagnostic "$head"
+  assert_grep 'unlanded-worker-change' "$case_dir/stderr" 'refusal omitted actual unmerged commit'
+  ! grep -q 'already-landed-common-' "$case_dir/stderr" || fail 'ancestry diagnostic mislabeled landed commits as unmerged'
+  assert_grep 'audited file-level proof failed:' "$case_dir/stderr" 'refusal hid which content proof ran'
+  assert_grep 'unlanded.txt: branch bytes, type or mode differ' "$case_dir/stderr" 'file proof never examined unlanded bytes'
+  pass 'local-only ancestry diagnostic excludes unpublished commits already on the owning line and still runs file proof'
+}
+
+test_local_only_pool_stated_file_proof_allows() {
+  local case_dir pool head line base rc=0
+  case_dir=$(make_file_proof_case pool-file-proof)
+  head=$(git -C "$case_dir/wt" rev-parse HEAD)
+  line=$(git -C "$case_dir/project" rev-parse main)
+  base=$(git -C "$case_dir/project" merge-base "$head" "$line")
+  pool="$case_dir/pool"
+  git clone -q --no-local "$case_dir/project" "$pool"
+  git -C "$pool" checkout -q -b fm/task-x1 "$head"
+  git -C "$pool" remote remove origin
+  git -C "$pool" update-ref refs/heads/main "$base"
+  write_meta "$case_dir" local-only ship "$pool"
+  [ "$(git -C "$pool" rev-parse main)" != "$line" ] || fail 'pool line is not stale'
+  git -C "$case_dir/project" merge-base --is-ancestor "$head" main && fail 'pool source head already landed'
+  run_teardown "$case_dir" --file-proven-landing > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 0 "$rc" "pool file proof did not reach the owning line: $(cat "$case_dir/stderr")"
+  assert_absent "$case_dir/state/task-x1.meta" 'pool file proof retained metadata'
+  assert_grep "$line" "$case_dir/data/task-x1/file-landing-proof.json" 'audit used the stale pool line'
+  [ "$(git -C "$pool" rev-parse HEAD)" = "$head" ] || fail 'pool file proof changed source head'
+  [ "$(git -C "$case_dir/project" rev-parse main)" = "$line" ] || fail 'pool file proof changed owning line'
+  pass 'explicit file proof reaches the owning line across independent pool refs and records the actual comparison'
+}
+
 
 # A pool clone has its own stale main. Only the owning checkout advances;
 # another landed commit makes its tree differ, excluding the replay fallback.
@@ -6844,6 +6893,8 @@ SH
   pass "post-reap proof retains late work and retry records on ordinary and Orca paths, preserving clean/force/scout behavior"
 }
 
+test_local_only_unmerged_diagnostic_excludes_landed_commits
+test_local_only_pool_stated_file_proof_allows
 test_hidden_untracked_work_refuses_before_return
 test_content_fallback_git_capability_boundary
 test_work_written_at_reap_boundary_is_preserved
