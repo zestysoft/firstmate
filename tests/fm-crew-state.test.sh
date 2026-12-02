@@ -862,6 +862,71 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
+# Silent completion is read from real metadata, Git refs, status and busy files.
+test_closed_silent_ship_outcomes() {
+  reset_fakes
+  local d out cut gen absorbed stamp
+  d=$(new_case silent-outcomes)
+  make_repo_on_branch "$d/wt" fm/silent
+  make_fakebin "$d" >/dev/null
+  mkdir -p "$d/config" "$d/data"
+  fm_write_meta "$d/state/silent.meta" "window=fm:fm-silent" "worktree=$d/wt" \
+    "project=$d/wt" 'kind=ship' 'harness=claude' 'base_branch=origin/main' 'spawn_gen=s1.1'
+  cut=$(git -C "$d/wt" rev-parse HEAD)
+  FM_FAKE_TMUX_MISSING=1
+  printf 'preserve me\n' > "$d/wt/unfinished"
+  out=$(run_crew_state "$d" silent)
+  assert_contains "$out" 'state: no-output' 'closed empty branch and absent status has its own outcome'
+  assert_contains "$out" 'worker produced nothing' 'the result names the missing output'
+  assert_contains "$out" 'branch fm/silent' 'the result names the task branch'
+  assert_contains "$out" "origin/main ($cut)" 'the result names its base line and cut commit'
+  assert_contains "$out" 'next: inspect preserved worktree and relaunch' 'the result names the next action'
+  : > "$d/state/silent.status"
+  out=$(run_crew_state "$d" silent)
+  assert_contains "$out" 'state: no-output' 'an empty real status file also counts as silent'
+  absorbed=$(PATH="$d/fakebin:$PATH" FM_STATE_OVERRIDE="$d/state" crew_absorb_class silent)
+  assert_equals "$absorbed" none 'no-output is actionable rather than a wait'
+
+  # The actual inactive monitoring path must publish the diagnostic, not just
+  # classify it correctly in a reader that no reporting path consults.
+  stamp=200001010000
+  touch -t "$stamp" "$d/state/silent.meta" "$d/state/silent.status"
+  out=$(PATH="$d/fakebin:$PATH" FM_HOME="$d" FM_STATE_OVERRIDE="$d/state" \
+    FM_INACTIVE_RECONCILE_SECS=60 "$ROOT/bin/fm-inactive-reconcile.sh" scan --startup)
+  assert_contains "$out" 'state=no-output' 'monitor reports the named outcome'
+  assert_contains "$out" 'branch fm/silent' 'monitor reports the branch'
+  assert_contains "$out" "origin/main ($cut)" 'monitor reports the base line'
+  assert_contains "$out" 'next: inspect' 'monitor reports the next action'
+  assert_equals "$(cat "$d/wt/unfinished")" 'preserve me' 'report leaves unfinished work intact'
+  assert_equals "$(git -C "$d/wt" rev-parse HEAD)" "$cut" 'report never moves the branch'
+
+  git -C "$d/wt" -c commit.gpgsign=false commit -q --allow-empty -m output
+  out=$(run_crew_state "$d" silent)
+  assert_contains "$out" 'state: done' 'closed branch with a commit remains finished work'
+  assert_contains "$out" 'awaiting landing' 'finished work awaits landing'
+  assert_not_contains "$out" 'no-output' 'a committed result is never reported empty'
+
+  FM_FAKE_TMUX_MISSING=0
+  printf 'working [at=1]: implementing\n' > "$d/state/silent.status"
+  gen=$("$ROOT/bin/fm-busy-event.sh" arm "$d/state" silent)
+  "$ROOT/bin/fm-busy-event.sh" apply "$d/state" silent busy --gen "$gen" \
+    --source claude-hook --event user-prompt-submit
+  out=$(run_crew_state "$d" silent)
+  assert_contains "$out" 'state: working' 'live busy worker stays healthy despite old status'
+  assert_not_contains "$out" 'no-output' 'live busy worker is never empty'
+
+  FM_FAKE_TMUX_MISSING=1
+  : > "$d/state/silent.status"
+  # Put a fresh empty branch at the original cut without rewriting any history.
+  git -C "$d/wt" checkout -q -b fm/starting "$cut"
+  fm_write_meta "$d/state/silent.meta" "window=fm:fm-silent" "worktree=$d/wt" \
+    'kind=ship' 'base_branch=origin/main' "spawn_gen=s$(date +%s).1"
+  out=$(run_crew_state "$d" silent)
+  assert_contains "$out" 'state: unknown' 'closed endpoint within start grace keeps the existing reading'
+  assert_not_contains "$out" 'no-output' 'missing first status within start grace is not a no-output report'
+  pass 'silent empty, committed, busy and starting workers use real task records and monitoring'
+}
+
 # (a) active run-step is authoritative
 test_active_run_is_authoritative() {
   reset_fakes
@@ -7181,6 +7246,7 @@ for cancellation_test in test_captured_cancelled_review_has_no_verdict \
 done
 [ "$cancellation_failures" -eq 0 ] || fail "$cancellation_failures cancellation test groups failed"
 
+test_closed_silent_ship_outcomes
 test_active_run_is_authoritative
 test_stale_needs_decision_superseded
 test_stale_blocked_superseded

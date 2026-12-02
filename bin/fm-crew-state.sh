@@ -24,7 +24,7 @@
 # Output is one stable, parseable, token-tight line firstmate can read every
 # heartbeat:
 #
-#   state: <working|parked|done|blocked|paused|failed|unknown> · source: <run-step|pane|status-log|remote-endpoint|review-park|none> · <detail>
+#   state: <working|parked|done|no-output|blocked|paused|failed|unknown> · source: <run-step|pane|status-log|remote-endpoint|review-park|branch|none> · <detail>
 #
 # A run-step reading whose run came from inventory selection ends its detail
 # with a `run: <id>` field naming that run, and a terminal one appends
@@ -1554,6 +1554,41 @@ if [ "$HAVE_RUN" = 1 ]; then
   emit_run "$RUN_STATE" "$RUN_DETAIL" "$TERMINAL_PR"
 fi
 
+# A silent ship with a positively closed endpoint can still explain its result
+# from the real branch. This is observation only, never landing or cleanup
+# authority. Uncommitted files remain in place for inspection before relaunch.
+# Allow 120 seconds from the spawn generation (or metadata mtime for legacy
+# tasks) before interpreting a missing first status line as a finished attempt.
+closed_silent_ship() {
+  local base project cut count spawned now
+  [ "$KIND" = ship ] && [ -n "$CREW_BRANCH" ] && [ ! -s "$LOG" ] || return 0
+  spawned=$(meta_value spawn_gen)
+  spawned=${spawned#s}; spawned=${spawned%%.*}
+  case "$spawned" in
+    ''|*[!0-9]*)
+      if [ "$(uname)" = Darwin ]; then spawned=$(stat -f %m "$META");
+      else spawned=$(stat -c %Y "$META"); fi ;;
+  esac
+  now=$(date +%s)
+  [ "$((now - spawned))" -ge 120 ] || return 0
+  project=$(meta_value project)
+  [ -d "$project" ] || project=$WT
+  base=$(meta_value base_branch)
+  if [ -z "$base" ]; then
+    base=$(git -C "$project" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)
+    base=${base#origin/}
+    [ -n "$base" ] || base=main
+  fi
+  git -C "$WT" rev-parse --verify "$base^{commit}" >/dev/null 2>&1 \
+    || base="origin/$base"
+  cut=$(git -C "$WT" merge-base "$base" "$CREW_BRANCH" 2>/dev/null) || return 0
+  count=$(git -C "$WT" rev-list --count "$base..$CREW_BRANCH" 2>/dev/null) || return 0
+  if [ "$count" = 0 ]; then
+    emit no-output branch "worker produced nothing: branch $CREW_BRANCH has no commits of its own from $base ($cut); next: inspect preserved worktree and relaunch the task"
+  fi
+  emit "done" branch "worker finished without status: branch $CREW_BRANCH has $count commit(s) from $base ($cut), awaiting landing; next: inspect preserved worktree and validate the branch before landing"
+}
+
 # --- fallback: no run attributed to this crew ------------------------------
 # The run-step path above already handled any crew with a run, regardless of pane
 # liveness, so a finished-but-pane-closed crew never reaches here. Down here there
@@ -1601,9 +1636,11 @@ if ! pane_readable "$BACKEND_TARGET"; then
     tmux:alive|herdr:alive|rex:alive|t3code:alive)
       ;;
     tmux:missing|herdr:missing|rex:missing|t3code:missing)
+      closed_silent_ship
       emit unknown none "backend target gone: $BACKEND_TARGET"
       ;;
     tmux:dead|herdr:dead|rex:dead|t3code:dead)
+      closed_silent_ship
       emit unknown none "backend target gone: $BACKEND_TARGET (agent gone, pane shell remains)"
       ;;
     tmux:*|herdr:*|rex:*|t3code:*)

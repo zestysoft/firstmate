@@ -163,6 +163,20 @@ prime_seen() { # <state> <status>
 
 reap() { kill "$1" 2>/dev/null || true; wait "$1" 2>/dev/null || true; }
 
+# The parent channel uses a failed event while preserving the named outcome.
+test_silent_empty_outcome_reaches_parent() {
+  make_world silent-empty-parent; bind_secondmate local
+  write_child "$MATE" child '' s1.1
+  FM_FAKE_CREW_STATE=no-output FM_FAKE_CREW_SOURCE=branch \
+    FM_FAKE_CREW_DETAIL='worker produced nothing: branch fm/child from main; next: inspect preserved worktree and relaunch the task' \
+    run_reconcile "$MATE" --startup
+  assert_contains "$(cat "$MAIN/state/mate.status")" 'failed ' 'parent receives an actionable failure event'
+  assert_contains "$(cat "$MAIN/state/mate.status")" 'state=no-output' 'parent retains named outcome'
+  assert_contains "$(cat "$MAIN/state/mate.status")" 'branch fm/child from main; next: inspect' 'parent retains branch, base and next action'
+  [ "$(outcome_count "$MATE" reported)" = 1 ] || fail 'parent report has no durable receipt'
+  pass 'silent empty outcome reaches parent with diagnostic and receipt'
+}
+
 # The main retains a terminal presentation receipt until the corresponding wake
 # is handled and acknowledged.
 test_main_direct_terminal_presentation_receipt() {
@@ -1510,6 +1524,7 @@ SH
   pass "reconciliation state reads set no-forge mode"
 }
 
+test_silent_empty_outcome_reaches_parent
 test_main_direct_terminal_presentation_receipt
 test_busy_agent_withholds_terminal_outcome
 test_relaunched_idle_agent_withholds_terminal_outcome

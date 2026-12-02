@@ -60,8 +60,8 @@
 # terminal done or failed line belongs to the ledger-first path above and is
 # skipped here, so one outcome is never reported twice. It then uses
 # fm-crew-state.sh as the sole current-state source.
-# Only a done or failed state is suspicious enough to create a durable terminal
-# outcome record or wake the supervisor.
+# A done, failed, or no-output state creates a durable terminal outcome record
+# and wakes the supervisor; branch-sourced outcomes carry their diagnostic.
 # A terminal outcome is a CAPTAIN-FACING claim, so two rules bound what may be
 # built from that read, owned by terminal_outcome_corroborated and
 # terminal_outcome_pr below. A state the reader sourced from the STATUS LOG is
@@ -411,10 +411,11 @@ terminal_outcome_pr() { # <state-line> <kind>
 # vetoes it - otherwise the routine ship shape
 # (`done:` written, the run then fails, the crew goes silent) would reach nobody.
 # The two sources are genuinely comparable only when the state itself came from
-# the status log, and there the crew's latest word still decides.
+# the status log, and there the crew's latest word still decides. A branch
+# reading is independently established by the reader from a closed, silent ship.
 terminal_outcome_corroborated() { # <state> <last-status-line> <state-line>
   local state=$1 last=$2 line=${3:-} declared
-  [ "$(state_line_source "$line")" != run-step ] || return 0
+  case "$(state_line_source "$line")" in run-step|branch) return 0 ;; esac
   if status_is_paused "$last"; then
     declared=paused
   else
@@ -470,8 +471,12 @@ home_secondmate_id() {
 }
 
 report_to_parent() { # <task> <state> <outcome-key> <fingerprint> <pr>
-  local task=$1 state=$2 outcome_key=$3 fingerprint=$4 pr=$5 line
-  line="$state [key=$outcome_key]: inactive terminal child=$task fingerprint=$fingerprint"
+  local task=$1 state=$2 outcome_key=$3 fingerprint=$4 pr=$5 detail=${6:-} line verb
+  verb=$state
+  [ "$state" != no-output ] || verb=failed
+  line="$verb [key=$outcome_key]: inactive terminal child=$task fingerprint=$fingerprint"
+  [ "$state" != no-output ] || line="$line state=$state"
+  [ -z "$detail" ] || line="$line $detail"
   [ -z "$pr" ] || line="$line pr=$pr"
   fm_parent_channel_report "$FM_HOME" "$STATE" "$line"
 }
@@ -648,7 +653,7 @@ task_holds_live_work() { # <id> <meta> <timeout> <last-status-line>; 0 when the 
 }
 
 reconcile_direct_child_locked() { # <id> <meta> <secondmate-id-or-empty> <timeout>
-  local id=$1 meta=$2 self=${3:-} timeout=$4 status turn last age state_line state pr incarnation fingerprint outcome_key payload kind state_rc=0 started left
+  local id=$1 meta=$2 self=${3:-} timeout=$4 status turn last age state_line state pr incarnation fingerprint outcome_key payload kind state_rc=0 started left detail
   [ -f "$meta" ] && [ ! -L "$meta" ] || return 0
   kind=$(meta_field "$meta" kind)
   [ "$kind" = secondmate ] && return 0
@@ -675,6 +680,7 @@ reconcile_direct_child_locked() { # <id> <meta> <secondmate-id-or-empty> <timeou
   case "$state_line" in
     'state: done '*) state='done' ;;
     'state: failed '*) state='failed' ;;
+    'state: no-output '*) state='no-output' ;;
     *) return 0 ;;
   esac
   left=$((timeout - ($(date +%s) - started)))
@@ -696,8 +702,10 @@ reconcile_direct_child_locked() { # <id> <meta> <secondmate-id-or-empty> <timeou
   fi
   ensure_record "$fingerprint" "$id" "$incarnation" "$state" "$outcome_key" direct "upstream" "$pr" "$(sha256_text "$last")" || return 1
   [ -n "$RECORD_PENDING" ] || return 0
+  detail=
+  [ "$(state_line_source "$state_line")" != branch ] || detail=$(state_line_note "$state_line")
   if [ -n "$self" ]; then
-    if report_to_parent "$id" "$state" "$outcome_key" "$fingerprint" "$pr"; then
+    if report_to_parent "$id" "$state" "$outcome_key" "$fingerprint" "$pr" "$detail"; then
       mark_reported "$RECORD_PENDING" || return 1
     else
       notice_parent_report_failed "$RECORD_PENDING" "$fingerprint" \
@@ -708,6 +716,7 @@ reconcile_direct_child_locked() { # <id> <meta> <secondmate-id-or-empty> <timeou
   record_phase_set "$RECORD_PENDING" presentation || return 1
   payload="inactive terminal outcome awaiting captain presentation: child=$id state=$state"
   [ -z "$pr" ] || payload="$payload pr=$pr"
+  [ -z "$detail" ] || payload="$payload $detail"
   queue_presentation "$RECORD_PENDING" "$fingerprint" "$payload" || true
 }
 
