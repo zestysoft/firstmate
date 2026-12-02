@@ -3312,8 +3312,8 @@ finished_parked_rearm() {  # <window-key>
 # Both records of an ordinary crew wait bound it (see task_captain_call_open
 # above): the status line the worker declared, and the backlog hold firstmate
 # recorded once the captain took the work in hand.
-# Stalled-turn resume. Two lanes sit at an idle prompt with nothing left for a
-# supervisor to judge, and each is told apart from every other quiet lane by a
+# Stalled-turn resume. Three cases leave a lane at an idle prompt with nothing
+# left for a supervisor to judge, each distinguished from other quiet lanes by a
 # record, never by the rendered pane:
 #   dropped   the harness ended the turn on a provider error
 #             (fm_busy_turn_ended_on_error owns which recorded events mean that).
@@ -3330,12 +3330,16 @@ finished_parked_rearm() {  # <window-key>
 #             declared-time-reached branch only, so a wait still inside its own
 #             time, an overdue wait already escalated, a captain hold, and a busy
 #             or interrupted pane are untouched.
-# A done, blocked, or needs-decision lane never reaches either route. A lane
+#   producer-finished  paused_producer_check observed this task's local result
+#             producers exit. It checks independently of pane hashes and the
+#             declared time, then shares wait-due's settled-turn and delivery
+#             guards. Unobserved or unreadable producers keep the time backstop.
+# A done, blocked, or needs-decision lane never reaches these routes. A lane
 # that is busy without progress (a long call with nothing behind it) has no
 # record that tells it apart from real work, so it stays on the busy-turn bound.
 # Each resume writes one fixed steer through the ordinary steering inbox and
 # rings it once; the inbox ladder owns every later delivery attempt and
-# escalation. Both causes share one bound, REDRIVE_MAX per REDRIVE_WINDOW_SECS:
+# escalation. All causes share one bound, REDRIVE_MAX per REDRIVE_WINDOW_SECS:
 # the ledger is written before the steer, so a crash can only undercount
 # resumes, never exceed the bound, and once it is spent the lane surfaces on its
 # ordinary path with REDRIVE_NOTE naming the spent resumes instead of being
@@ -3346,7 +3350,8 @@ REDRIVE_NOTE=
 REDRIVE_FINISH='If a change is finished and its checks pass, commit it on your branch before you write any record or status line about it. A test or validation run counts as passed only from finished output you have read that shows it passing; a run that is still going, was stopped, or left no output or exit status is unverified and must be reported as unverified. If you were in fact finished or still waiting, append the status line your instructions require for that and stop.'
 REDRIVE_MESSAGE_DROPPED="Your last turn ended because the model connection dropped (the harness reported an API error), not because of anything you chose; this is an automatic resume from the firstmate watcher. Continue from exactly where you stopped: do not restart, and do not re-run checks that already passed. $REDRIVE_FINISH"
 REDRIVE_MESSAGE_WAIT_DUE="The time your own paused line declared for your wait has passed and your turn is idle, so whatever you were waiting on may have finished or stopped without waking you; this is an automatic resume from the firstmate watcher. Read the actual result of that job or stream now instead of assuming it is still running, then continue from where you stopped. $REDRIVE_FINISH"
-redrive_lane() {  # <window> <task> [dialog-name]
+REDRIVE_MESSAGE_PRODUCER_FINISHED="The local background producer observed during your own paused wait has exited while your turn is idle; this is an automatic resume from the firstmate watcher. Read the actual result and exit status of that job now, then continue from where you stopped. $REDRIVE_FINISH"
+redrive_lane() {  # <window> <task> [dialog-name] [producer-finished]
   local win=$1 task=$2 dialog=${3-} key ledger now cutoff at count=0 kept='' rec backend ring_rc=0 harness message
   local cause last until
   REDRIVE_NOTE=
@@ -3357,11 +3362,16 @@ redrive_lane() {  # <window> <task> [dialog-name]
   if status_is_paused "$last"; then
     until=$(status_paused_until "$last") || return 1
     now=$(date +%s)
-    [ "$now" -ge "$until" ] || return 1
+    if [ "${4-}" = producer-finished ]; then
+      cause=producer-finished
+      message=$REDRIVE_MESSAGE_PRODUCER_FINISHED
+    else
+      [ "$now" -ge "$until" ] || return 1
+      cause=wait-due
+      message=$REDRIVE_MESSAGE_WAIT_DUE
+    fi
     ! status_pause_is_overdue "$last" 0 "$now" || return 1
     fm_busy_turn_settled "$STATE" "$task" "$harness" || return 1
-    cause=wait-due
-    message=$REDRIVE_MESSAGE_WAIT_DUE
   elif status_is_captain_held "$last"; then
     return 1
   else
@@ -3402,6 +3412,47 @@ redrive_lane() {  # <window> <task> [dialog-name]
   return 0
 }
 
+# Observe local result writers independently of pane hashing. The helper binds
+# the existing launch inbox marker, kernel process identities and regular output
+# files; its header owns probe limits. A changed declaration or busy generation
+# starts a fresh observation. No producer observed alive means no completion
+# claim, and unreadable probes keep the declared deadline as the backstop.
+paused_producer_check() {  # <window> <task> <dialog-name> <kind> <declared-wait>
+  local win=$1 task=$2 dialog=$3 kind=$4 last=$5 generation scope current_scope observed marker reason
+  [ "$kind" != secondmate ] || return 0
+  status_paused_until "$last" >/dev/null || return 0
+  [ ! -f "$STATE/$task.review-park" ] || return 0
+  generation=$(cat "$STATE/$task.busy-gen" 2>/dev/null) || return 0
+  [ -n "$generation" ] || return 0
+  scope="$(fm_wake_signal_sig "$STATE/$task.status" || true):$generation:$last"
+  marker="$STATE/.paused-producer-notified-$task"
+  [ "$(cat "$marker" 2>/dev/null || true)" != "$scope" ] || return 0
+  observed=$(python3 "$SCRIPT_DIR/fm-watch-producers.py" "$STATE" "$task" "$scope" "$(stat_mtime "$STATE/$task.busy-gen")" 2>/dev/null) || return 0
+  [ "$observed" = finished ] || return 0
+  current_scope="$(fm_wake_signal_sig "$STATE/$task.status" || true):$(cat "$STATE/$task.busy-gen" 2>/dev/null):$(status_declared_wait_line "$STATE/$task.status")"
+  [ "$current_scope" = "$scope" ] || return 0
+  [ -z "$dialog" ] || return 0
+  fm_busy_turn_settled "$STATE" "$task" "$(window_harness "$win")" || return 0
+  [ -z "$(status_own_open_decisions "$STATE/$task.status")" ] || return 0
+  ! task_captain_call_open "$task" || return 0
+  ! fm_task_inbox_oldest_unhandled "$STATE" "$task" >/dev/null 2>&1 || return 0
+  case "$(fm_backend_agent_state "$(window_backend "$win")" "$win" 2>/dev/null || true)" in
+    dead|missing) return 0 ;;
+  esac
+  # Keep away-mode delivery with its existing supervisor. Foreground delivery
+  # shares the same inbox, liveness, dialog and budget guards as wait-due.
+  REDRIVE_NOTE=
+  if ! afk_present && redrive_lane "$win" "$task" "$dialog" producer-finished; then
+    printf '%s' "$scope" > "$marker" || return 0
+    return 0
+  fi
+  reason="check: paused background producer finished: $task; read the actual result and exit status, then resume the worker"
+  [ -z "$REDRIVE_NOTE" ] || reason="$reason; $REDRIVE_NOTE"
+  fm_wake_append check "paused-producer:$task" "$reason" || exit 1
+  printf '%s' "$scope" > "$marker" || exit 1
+  wake "$reason"
+}
+
 # 0 while the task's oldest unhandled steer is a resume redrive_lane wrote: the
 # inbox ladder owns its delivery and escalation, so the declared-wait recheck
 # stays quiet instead of waking a supervisor about the wait being resumed.
@@ -3409,7 +3460,8 @@ redrive_pending() {  # <task>
   local rec body
   rec=$(fm_task_inbox_oldest_unhandled "$STATE" "$1" 2>/dev/null) || return 1
   body=$(fm_task_inbox_body "$rec" 2>/dev/null) || return 1
-  [ "$body" = "$REDRIVE_MESSAGE_WAIT_DUE" ] || [ "$body" = "$REDRIVE_MESSAGE_DROPPED" ]
+  [ "$body" = "$REDRIVE_MESSAGE_WAIT_DUE" ] || [ "$body" = "$REDRIVE_MESSAGE_DROPPED" ] \
+    || [ "$body" = "$REDRIVE_MESSAGE_PRODUCER_FINISHED" ]
 }
 
 surface_nonterminal_stale() {  # <window> <hash> [dialog-name] [note]
@@ -5059,6 +5111,7 @@ EOF
     # poll already takes, and a miss drops a name the away daemon saved.
     dialog=$(fm_composer_blocking_dialog "$tail40") || dialog=
     [ -n "$dialog" ] || clear_dialog_suffix "$task"
+    paused_producer_check "$w" "$task" "$dialog" "$kind" "$last"
     h=$(printf '%s' "$tail40" | hash_pane)
     hf="$STATE/.hash-$key"
     cf="$STATE/.count-$key"

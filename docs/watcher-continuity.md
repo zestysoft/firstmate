@@ -214,6 +214,7 @@ So a finished, hung, or identity-mismatched claim cannot suppress that recovery 
 The recovery-episode contract below owns once-per-generation announcement.
 A handling successor does not re-announce the predecessor-delivered wake while its handling handoff remains open.
 It enters its poll loop immediately and keeps scanning signals, stale panes, and checks.
+The same poll detects completion of a worker's observed local result producers during a bounded pause; `paused_producer_check` in [`bin/fm-watch.sh`](../bin/fm-watch.sh) and [`bin/fm-watch-producers.py`](../bin/fm-watch-producers.py) own the probe, guarded resume, and deadline backstop.
 An external durable append still republishes that episode as pending downtime, so the successor surfaces it whether the prior handling turn is still running or has acknowledged its rows.
 The append numbers past every queued row, so a lost or malformed sequence counter cannot let an outstanding acknowledgement consume it.
 Once those rows are acknowledged, a later append that repeats one byte for byte still opens a new recovery generation, which the successor recovers.

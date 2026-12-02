@@ -6006,6 +6006,216 @@ test_settled_lane_past_its_declared_wait_is_resumed() {
   pass "a settled lane past its own declared wait is resumed, while an interrupted one keeps the ordinary recheck"
 }
 
+# A completed absorb round deliberately stops its watcher; retire that empty
+# recovery episode before testing another cycle on the same task.
+producer_round() {  # <dir> <exit|absorb> [extra env assignments...]
+  local dir=$1 mode=$2
+  redrive_round "$@" || return 1
+  [ "$mode" != absorb ] || ack_stopped_cycle "$dir/state" >/dev/null
+}
+
+# Real local producers, with the same inherited inbox marker fm-spawn exports.
+# No harness output or task-state implementation is inferred by these cases.
+start_wait_producer() {  # <dir> <inbox> [exit-code]
+  local dir=$1 inbox=$2 code=${3:-0}
+  # Positional parameters are evaluated by the producer shell.
+  # shellcheck disable=SC2016
+  env FM_TASK_INBOX="$inbox" bash -c '
+    while [ ! -e "$1" ]; do sleep 0.1; done
+    printf "producer finished, exit=%s\n" "$2"
+    exit "$2"
+  ' -- "$dir/release" "$code" > "$dir/result.log" 2>&1 &
+  WAIT_PRODUCER_PID=$!
+}
+
+test_finished_own_producer_resumes_before_deadline() {
+  local dir state future msg producer
+  dir=$(make_case redrive-producer-finished); state="$dir/state"; mkdir -p "$dir/config"
+  future=$(iso_utc_at "$(( $(date +%s) + 7200 ))")
+  prime_redrive_lane "$dir" stop "paused: own validation in background until $future"
+  start_wait_producer "$dir" "$state/redrive.inbox" 7
+  producer=$WAIT_PRODUCER_PID
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || { touch "$dir/release"; wait "$producer" || :; fail 'a running own producer did not keep the wait'; }
+  [ "$(redrive_inbox_count "$state")" -eq 0 ] || { touch "$dir/release"; wait "$producer" || :; fail 'a live producer was resumed early'; }
+  touch "$dir/release"; wait "$producer" || :
+  # Restart the watcher with the unchanged pane and pause. Its first-sight
+  # stale route has already been classified, so completion must be independent.
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || fail 'producer completion surfaced instead of resuming the settled worker'
+  [ "$(redrive_inbox_count "$state")" -eq 1 ] || fail 'a finished own producer was not resumed before its declared deadline'
+  msg=$(find "$state/redrive.inbox" -maxdepth 1 -name '*.msg' | head -1)
+  grep -F 'background producer' "$msg" >/dev/null || fail 'the completion steer does not name the observed exit'
+  grep -F 'exit status' "$msg" >/dev/null || fail 'producer exit was confused with validation success'
+  grep -F 'is unverified and must be reported as unverified' "$msg" >/dev/null || fail 'completion lost the result verification requirement'
+  grep -Fx 'producer finished, exit=7' "$dir/result.log" >/dev/null || fail 'the nonzero producer did not finish'
+  grep -F 'send-keys' "$dir/sent.log" >/dev/null 2>&1 || fail 'producer completion did not ring the existing inbox doorbell'
+  mkdir -p "$state/redrive.inbox/handled"; mv "$msg" "$state/redrive.inbox/handled/"
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || fail 'an acknowledged producer completion woke again'
+  [ "$(redrive_inbox_count "$state")" -eq 0 ] || fail 'one completed producer resumed the same declaration twice'
+  pass 'own producer exit resumes a settled wait before its deadline once across watcher restarts, including failed commands'
+}
+
+test_sibling_and_unobserved_producers_keep_deadline() {
+  local dir state future producer
+  dir=$(make_case redrive-producer-sibling); state="$dir/state"; mkdir -p "$dir/config"
+  future=$(iso_utc_at "$(( $(date +%s) + 7200 ))")
+  prime_redrive_lane "$dir" stop "paused: own validation in background until $future"
+  start_wait_producer "$dir" "$state/sibling.inbox"; producer=$WAIT_PRODUCER_PID
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || { touch "$dir/release"; wait "$producer"; fail 'sibling producer disturbed the wait'; }
+  touch "$dir/release"; wait "$producer"
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || fail 'sibling completion disturbed the wait'
+  [ "$(redrive_inbox_count "$state")" -eq 0 ] || fail 'another task producer resumed this worker'
+  # A job that has already exited before observation supplies no exit evidence.
+  env FM_TASK_INBOX="$state/redrive.inbox" bash -c 'printf "already finished\n"' > "$dir/result.log"
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || fail 'an unobserved job changed the wait'
+  [ "$(redrive_inbox_count "$state")" -eq 0 ] || fail 'an unobserved producer was invented'
+  pass 'sibling producers and jobs never observed alive keep the declared deadline backstop'
+}
+
+test_changed_pause_or_generation_discards_old_producer() {
+  local change dir state future producer
+  future=$(iso_utc_at "$(( $(date +%s) + 7200 ))")
+  for change in pause generation; do
+    dir=$(make_case "redrive-producer-$change"); state="$dir/state"; mkdir -p "$dir/config"
+    prime_redrive_lane "$dir" stop "paused: own validation in background until $future"
+    start_wait_producer "$dir" "$state/redrive.inbox"; producer=$WAIT_PRODUCER_PID
+    producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || { touch "$dir/release"; wait "$producer"; fail 'producer observation failed'; }
+    if [ "$change" = pause ]; then
+      touch "$dir/release"; wait "$producer"
+      printf 'paused: a different wait until %s\n' "$future" >> "$state/redrive.status"
+      printf '%s' "$(seen_sig "$state/redrive.status")" > "$state/.seen-redrive_status"
+    else
+      printf 'g2.2.2\n' > "$state/redrive.busy-gen"
+      printf 'v1 gen=g2.2.2 seq=1 state=idle source=claude-hook event=stop ts=%s\n' "$(date +%s)" > "$state/redrive.busy-state"
+      producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || { touch "$dir/release"; wait "$producer"; fail 'new generation could not observe the unchanged wait'; }
+      touch "$dir/release"; wait "$producer"
+    fi
+    producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || fail "$change change disturbed the new wait"
+    [ "$(redrive_inbox_count "$state")" -eq 0 ] || fail "old producer exit escaped its $change scope"
+  done
+  pass 'a replacement pause or launch generation cannot reuse an old producer completion'
+}
+
+test_finished_producer_retains_interrupt_and_probe_guards() {
+  local dir state future producer
+  dir=$(make_case redrive-producer-guards); state="$dir/state"; mkdir -p "$dir/config"
+  future=$(iso_utc_at "$(( $(date +%s) + 7200 ))")
+  prime_redrive_lane "$dir" stop "paused: own validation in background until $future"
+  start_wait_producer "$dir" "$state/redrive.inbox"; producer=$WAIT_PRODUCER_PID
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || { touch "$dir/release"; wait "$producer"; fail 'producer observation failed'; }
+  touch "$dir/release"; wait "$producer"
+  local real_ps
+  real_ps=$(command -v ps)
+  # The generated shim must receive its own arguments at execution time.
+  # shellcheck disable=SC2016
+  printf '#!/usr/bin/env bash\n[ "${1:-}" != ewwax ] || exit 1\nexec %q "$@"\n' "$real_ps" > "$dir/fakebin/ps"
+  chmod +x "$dir/fakebin/ps"
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || fail 'an unreadable process table disturbed the wait'
+  [ "$(redrive_inbox_count "$state")" -eq 0 ] || fail 'a failed process probe was treated as producer exit'
+  rm "$dir/fakebin/ps"
+  printf 'v1 gen=g1.1.1 seq=4 state=idle source=fm-interrupt event=interrupt ts=%s\n' "$(date +%s)" > "$state/redrive.busy-state"
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || fail 'an interrupted wait was automatically resumed'
+  [ "$(redrive_inbox_count "$state")" -eq 0 ] || fail 'producer completion overrode supervisor interruption'
+  printf 'v1 gen=g1.1.1 seq=5 state=idle source=claude-hook event=stop ts=%s\n' "$(date +%s)" > "$state/redrive.busy-state"
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || fail 'recovered observation could not resume'
+  [ "$(redrive_inbox_count "$state")" -eq 1 ] || fail 'a transient failed probe lost the producer completion'
+  pass 'unreadable process probes retain evidence and supervisor interruptions still prevent automatic resume'
+}
+
+test_finished_producer_uses_existing_supervisor_wake_fallback() {
+  local posture dir state future producer out
+  future=$(iso_utc_at "$(( $(date +%s) + 7200 ))")
+  for posture in disabled away; do
+    dir=$(make_case "redrive-producer-fallback-$posture"); state="$dir/state"; mkdir -p "$dir/config"
+    prime_redrive_lane "$dir" stop "paused: own validation in background until $future"
+    start_wait_producer "$dir" "$state/redrive.inbox"; producer=$WAIT_PRODUCER_PID
+    producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || { touch "$dir/release"; wait "$producer"; fail 'producer observation failed'; }
+    touch "$dir/release"; wait "$producer"
+    [ "$posture" != away ] || touch "$state/.afk"
+    if [ "$posture" = away ]; then
+      producer_round "$dir" exit FM_PAUSE_RESURFACE_SECS=999 || fail 'away completion did not wake its supervisor'
+    else
+      producer_round "$dir" exit FM_PAUSE_RESURFACE_SECS=999 FM_REDRIVE_MAX=0 || fail 'disabled completion did not wake its supervisor'
+    fi
+    grep -F 'check: paused background producer finished: redrive' "$dir/watch.out" >/dev/null || fail "$posture completion lost its wake reason"
+    [ "$(redrive_inbox_count "$state")" -eq 0 ] || fail "$posture completion bypassed resume ownership"
+    out=$(FM_STATE_OVERRIDE="$state" "$DRAIN" 2>/dev/null) || fail 'completion wake could not be drained'
+    printf '%s' "$out" | grep -F 'paused background producer finished: redrive' >/dev/null || fail 'completion was not durable'
+  done
+  pass 'disabled resumes and away ownership retain the ordinary durable supervisor check wake'
+}
+
+test_producer_exec_and_closed_logs_are_not_completion() {
+  local dir state future producer
+  dir=$(make_case redrive-producer-exec); state="$dir/state"; mkdir -p "$dir/config"
+  future=$(iso_utc_at "$(( $(date +%s) + 7200 ))")
+  prime_redrive_lane "$dir" stop "paused: own validation in background until $future"
+  # Keep the nested child programs literal for their own interpreters.
+  # shellcheck disable=SC2016
+  env FM_TASK_INBOX="$state/redrive.inbox" bash -c '
+    while [ ! -e "$1/exec" ]; do sleep 0.1; done
+    exec python3 -c '\''import os, sys, time
+os.close(1)
+os.close(2)
+while not os.path.exists(sys.argv[1]): time.sleep(0.1)
+'\'' "$1/release"
+  ' -- "$dir" > "$dir/result.log" 2>&1 &
+  producer=$!
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || { touch "$dir/release" "$dir/exec"; wait "$producer"; fail 'producer observation failed'; }
+  touch "$dir/exec"
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || { touch "$dir/release"; wait "$producer"; fail 'exec or log closure ended the wait'; }
+  [ "$(redrive_inbox_count "$state")" -eq 0 ] || { touch "$dir/release"; wait "$producer"; fail 'exec or log closure was treated as exit'; }
+  touch "$dir/release"; wait "$producer"
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || fail 'the real exit could not resume the worker'
+  [ "$(redrive_inbox_count "$state")" -eq 1 ] || fail 'exec lost the producer identity before real completion'
+  pass 'producer identity survives exec and closed result descriptors until the process actually exits'
+}
+
+test_producer_wrapper_exit_waits_for_observed_child() {
+  local dir state future producer child i
+  dir=$(make_case redrive-producer-child); state="$dir/state"; mkdir -p "$dir/config"
+  future=$(iso_utc_at "$(( $(date +%s) + 7200 ))")
+  prime_redrive_lane "$dir" stop "paused: own validation in background until $future"
+  # Keep the nested child programs literal for their own interpreters.
+  # shellcheck disable=SC2016
+  env FM_TASK_INBOX="$state/redrive.inbox" bash -c '
+    env -u FM_TASK_INBOX bash -c '\''
+      while [ ! -e "$1/child-release" ]; do sleep 0.1; done
+      printf "child finished\n"
+      touch "$1/child-done"
+    '\'' -- "$1" &
+    printf "%s\n" "$!" > "$1/child.pid"
+    while [ ! -e "$1/parent-release" ]; do sleep 0.1; done
+  ' -- "$dir" > "$dir/result.log" 2>&1 &
+  producer=$!
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || { touch "$dir/parent-release" "$dir/child-release"; wait "$producer"; fail 'producer observation failed'; }
+  child=$(cat "$dir/child.pid")
+  if ps eww -p "$child" -o command= | grep -F "FM_TASK_INBOX=$state/redrive.inbox" >/dev/null; then
+    touch "$dir/parent-release" "$dir/child-release"; wait "$producer"
+    fail 'the child did not shed the environment ownership signal'
+  fi
+  touch "$dir/parent-release"; wait "$producer"
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || { touch "$dir/child-release"; fail 'wrapper exit ended the child wait'; }
+  [ "$(redrive_inbox_count "$state")" -eq 0 ] || { touch "$dir/child-release"; fail 'a live observed child was mistaken for completion'; }
+  touch "$dir/child-release"
+  i=0
+  while [ ! -e "$dir/child-done" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+  [ -e "$dir/child-done" ] || fail 'the released child did not finish'
+  producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || fail 'child completion did not resume the worker'
+  [ "$(redrive_inbox_count "$state")" -eq 1 ] || fail 'the observed child completion was lost after reparenting'
+  pass 'an exited wrapper waits for its observed child even after the child sheds ownership markers and is reparented'
+}
+
+run_wait_producer_regressions() {
+  fm_test_run \
+    test_finished_own_producer_resumes_before_deadline \
+    test_sibling_and_unobserved_producers_keep_deadline \
+    test_changed_pause_or_generation_discards_old_producer \
+    test_finished_producer_retains_interrupt_and_probe_guards \
+    test_finished_producer_uses_existing_supervisor_wake_fallback \
+    test_producer_exec_and_closed_logs_are_not_completion \
+    test_producer_wrapper_exit_waits_for_observed_child
+}
+
 # CI's stock macOS Bash lane sets FM_TEST_STOCK_BASH=1 to run just the bash-3.2
 # churn-deferral regression. The rest of this file is not a 3.2 snapshot suite.
 # Adding another stock-bash case means adding it to this list, not to ci.yml.
@@ -6367,6 +6577,13 @@ fm_test_run \
   test_ordinary_turn_end_keeps_the_plain_stale \
   test_repeated_drops_stop_redriving_and_surface_once \
   test_settled_lane_past_its_declared_wait_is_resumed \
+  test_finished_own_producer_resumes_before_deadline \
+  test_sibling_and_unobserved_producers_keep_deadline \
+  test_changed_pause_or_generation_discards_old_producer \
+  test_finished_producer_retains_interrupt_and_probe_guards \
+  test_finished_producer_uses_existing_supervisor_wake_fallback \
+  test_producer_exec_and_closed_logs_are_not_completion \
+  test_producer_wrapper_exit_waits_for_observed_child \
   test_closed_exit_picker_drops_saved_dialog_name \
   test_pane_capture_is_one_private_reused_file_per_window \
   test_pane_capture_startup_sweep_clears_only_dead_owners \

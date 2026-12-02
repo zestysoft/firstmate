@@ -1823,9 +1823,9 @@ test_silent_recheck_flag_on_wakes_when_declared_time_is_due() {
 }
 
 # --- a live worker paused on its own background job --------------------------
-# A worker declared `paused:` on its own background job and the job then ended
-# without a new status line, so only the passage of time can tell the watcher
-# the wait should be over. Without `until`, the first-sight alert spends the
+# These fixtures have rendered job-exit text but no observed task-owned result
+# producer. The rendered text alone does not clear the wait, so the declared
+# time remains its backstop. Without `until`, the first-sight alert spends the
 # declaration's re-surface throttle and every later sight - including the one
 # after the job ended - is held for PAUSE_RESURFACE_SECS. Naming the job's
 # start plus its timeout as `until` gives that same declaration one recheck once
