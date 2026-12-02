@@ -217,10 +217,11 @@
 #      refuses keeps the unknown pane reading and appends the gate's own reason
 #      (bin/fm-dod-lib.sh's fm_dod_accept_ship_done), which names what that gate
 #      examined - the pane is not what refused it. A crew whose
-#      status log is still empty is never counted as started: once its own
-#      lifecycle record reads idle (a whole turn ended with no status line) it
-#      reads blocked as a launch that never started, and an unverifiable pane
-#      says it has not reported yet.
+#      status log is still empty carries a first-status-missing diagnostic,
+#      independent of whether it has produced work. Its existing pane verdict
+#      stays authoritative: busy reads working, a lifecycle-record idle reads
+#      blocked, and an unverifiable pane reads unknown. This reporting gap is
+#      not evidence of death or finished work and grants no landing authority.
 #   5. Missing meta or torn-down worktree: report unknown · none. If no run is
 #      attributed to this crew, a dead endpoint also reports unknown · none rather
 #      than trusting a stale status log. On tmux, herdr, and rex, which own a
@@ -1657,22 +1658,25 @@ fi
 # Only an exact busy verdict reports working here, and only an exact idle
 # verdict permits the status-log fallback below. Missing, malformed, stale, or
 # unverified semantic state remains unknown.
-# A crew whose status log holds no line at all has never reported starting its
-# brief, so it is never read as started. When its own lifecycle record has
-# moved off fm-spawn's busy seed to an exact idle, a whole turn ended without a
-# status line: that silent no-op launch reads blocked so it surfaces for
-# attention. The turn end itself is the trigger, so a worker still inside its
-# first turn keeps reading working however long that turn takes, and no clock
-# or poll is consulted.
+# Name the first-status-missing reporting gap without inferring that the worker
+# never started: a live worker may already have produced a branch or commits.
+# The semantic verdict still decides state. A lifecycle-record idle means a
+# whole turn ended without a report and reads blocked; a worker inside its
+# first turn remains working however long it takes. No clock, branch outcome,
+# or poll changes that decision, and secondmates remain exempt.
 if [ "$KIND" != secondmate ]; then
   NEVER_REPORTED=0
   grep -q '[^[:space:]]' "$LOG" 2>/dev/null || NEVER_REPORTED=1
+  FIRST_STATUS_DETAIL=''
+  if [ "$NEVER_REPORTED" = 1 ]; then
+    FIRST_STATUS_DETAIL='first-status-missing: live worker has written no status line; next: inspect its window and request its first status report'
+  fi
   BUSY_VERDICT=$(crew_busy_verdict "$BACKEND_TARGET")
   case "${BUSY_VERDICT%% *}" in
-    busy) emit working pane "harness busy (${BUSY_VERDICT#* })" ;;
+    busy) emit working pane "harness busy (${BUSY_VERDICT#* })${FIRST_STATUS_DETAIL:+${SEP}$FIRST_STATUS_DETAIL}" ;;
     idle)
       if [ "$NEVER_REPORTED" = 1 ] && [ -f "$(fm_busy_record_path "$STATE" "$ID")" ]; then
-        emit blocked pane "launched but never started: its turn ended (${BUSY_VERDICT#* }) with no status line written; read its window and steer it once"
+        emit blocked pane "$FIRST_STATUS_DETAIL${SEP}its turn ended (${BUSY_VERDICT#* })"
       fi
       ;;
     *)
@@ -1689,7 +1693,7 @@ if [ "$KIND" != secondmate ]; then
         emit unknown pane "harness state unavailable ($BUSY_VERDICT)${SEP}done claim refused: $DONE_REFUSAL"
       fi
       [ "$NEVER_REPORTED" = 0 ] ||
-        emit unknown pane "harness state unavailable ($BUSY_VERDICT); no status line written yet, so not counted as started"
+        emit unknown pane "harness state unavailable ($BUSY_VERDICT)${SEP}$FIRST_STATUS_DETAIL"
       emit unknown pane "harness state unavailable ($BUSY_VERDICT)"
       ;;
   esac

@@ -904,6 +904,7 @@ test_closed_silent_ship_outcomes() {
   out=$(run_crew_state "$d" silent)
   assert_contains "$out" 'state: done' 'closed branch with a commit remains finished work'
   assert_contains "$out" 'awaiting landing' 'finished work awaits landing'
+  assert_not_contains "$out" 'first-status-missing:' 'a closed endpoint keeps its finished-without-status outcome'
   assert_not_contains "$out" 'no-output' 'a committed result is never reported empty'
 
   FM_FAKE_TMUX_MISSING=0
@@ -3472,10 +3473,50 @@ test_no_run_idle_pane_paused() {
   pass "no run + idle pane on a paused: status reports state: paused with its reason"
 }
 
-# A launch counts as started only once its status log holds a line. A worker
-# whose own lifecycle record shows a whole turn ended with no status line ever
-# written is a silent no-op launch, so it reads blocked with a named reason
-# instead of falling to the generic unknown that hides it as under way.
+# A live worker may have produced real work before writing its first status.
+# Name that reporting gap without changing the semantic busy/idle verdict or
+# confusing it with a closed endpoint's branch-sourced terminal outcome.
+test_live_worker_with_output_without_first_status_is_named() {
+  reset_fakes
+  local d out activity expected gen
+  d=$(new_case live-unreported-output)
+  make_repo_on_branch "$d/wt" fm/unreported
+  make_fakebin "$d" >/dev/null
+  fm_write_meta "$d/state/unreported.meta" "window=fm:fm-unreported" "worktree=$d/wt" \
+    'kind=ship' 'harness=claude' 'base_branch=origin/main' 'spawn_gen=s1.1'
+  git -C "$d/wt" -c commit.gpgsign=false commit -q --allow-empty -m output
+  assert_equals "$(git -C "$d/wt" rev-list --count origin/main..HEAD)" 1 'fixture has a worker commit'
+  : > "$d/state/unreported.status"
+  FM_FAKE_AXI_STATUS=''
+  FM_FAKE_BUSY=0
+  for activity in idle busy unknown; do
+    case "$activity" in
+      idle) arm_idle_record "$d/state" unreported; expected=blocked ;;
+      busy)
+        gen=$("$ROOT/bin/fm-busy-event.sh" arm "$d/state" unreported)
+        "$ROOT/bin/fm-busy-event.sh" apply "$d/state" unreported busy --gen "$gen" \
+          --source claude-hook --event user-prompt-submit
+        expected=working ;;
+      unknown)
+        fm_write_meta "$d/state/unreported.meta" "window=fm:fm-unreported" "worktree=$d/wt" \
+          'kind=ship' 'harness=codex' 'base_branch=origin/main' 'spawn_gen=s1.1'
+        expected=unknown ;;
+    esac
+    out=$(run_crew_state "$d" unreported)
+    assert_contains "$out" "state: $expected" "$activity worker keeps its existing state"
+    assert_contains "$out" 'first-status-missing:' "$activity worker names the missing first report"
+    assert_contains "$out" 'source: pane' 'a live worker uses endpoint evidence, not a terminal branch verdict'
+    assert_not_contains "$out" 'never started' 'real work is not misreported as never started'
+    assert_not_contains "$out" 'awaiting landing' 'an empty log does not prove live work finished'
+    assert_not_contains "$out" 'backend target gone' 'a live endpoint is not a stopped worker'
+    assert_contains "$out" 'next: inspect its window' 'the missing first report has an explicit next action'
+  done
+  pass 'a live worker with a commit and no first status has a named reporting gap'
+}
+
+# A worker whose own lifecycle record shows a whole turn ended without its
+# first status line reads blocked with a named reporting gap. The missing
+# report alone cannot establish whether it started or produced work.
 test_no_run_idle_pane_never_reported_reads_blocked() {
   reset_fakes
   local d out
@@ -3488,12 +3529,12 @@ test_no_run_idle_pane_never_reported_reads_blocked() {
   arm_idle_record "$d/state" feat-silent
   out=$(run_crew_state "$d" feat-silent)
   assert_contains "$out" "state: blocked" "an ended turn with no status file reads blocked"
-  assert_contains "$out" "launched but never started" "the blocked reading names the silent launch"
+  assert_contains "$out" "first-status-missing:" "the blocked reading names the silent launch"
   assert_contains "$out" "claude-hook" "the reading names the record that proved the turn ended"
   printf '\n  \n' > "$d/state/feat-silent.status"
   out=$(run_crew_state "$d" feat-silent)
-  assert_contains "$out" "launched but never started" "a status file holding only blank lines is still no status line"
-  pass "a worker that ended its first turn without a status line reads blocked, not under way"
+  assert_contains "$out" "first-status-missing:" "a status file holding only blank lines is still no status line"
+  pass "a worker that ended its first turn without a status line reads blocked with a reporting gap"
 }
 
 # The same idle record over a log holding any status line is the ordinary
@@ -3510,7 +3551,7 @@ test_no_run_idle_pane_with_status_line_is_not_never_started() {
   FM_FAKE_BUSY=0
   arm_idle_record "$d/state" feat-reported
   out=$(run_crew_state "$d" feat-reported)
-  assert_not_contains "$out" "never started" "a worker that wrote a status line is not a silent launch"
+  assert_not_contains "$out" "first-status-missing:" "a worker that wrote a status line has no first-report gap"
   assert_contains "$out" "source: status-log" "a reported worker keeps the status-log fallback"
   pass "an idle worker with a status line keeps its ordinary reading"
 }
@@ -3556,11 +3597,11 @@ test_no_run_unverified_pane_without_status_line_is_named() {
   FM_FAKE_BUSY=0
   out=$(run_crew_state "$d" feat-unverified)
   assert_contains "$out" "state: unknown" "an unverifiable pane stays unknown"
-  assert_contains "$out" "not counted as started" "an unverifiable worker with no status line is named as not started"
+  assert_contains "$out" "first-status-missing:" "an unverifiable worker with no status line names its reporting gap"
   printf 'working: setup complete\n' > "$d/state/feat-unverified.status"
   out=$(run_crew_state "$d" feat-unverified)
   assert_contains "$out" "state: unknown" "an unverifiable pane with a status line stays unknown"
-  assert_not_contains "$out" "not counted as started" "a worker that reported is not named as unstarted"
+  assert_not_contains "$out" "first-status-missing:" "a worker that reported has no first-report gap"
   pass "an unverifiable worker with no status line is named, never reported healthy"
 }
 
@@ -3575,7 +3616,7 @@ test_secondmate_idle_without_status_line_is_not_never_started() {
   fm_write_meta "$d/state/mate-quiet.meta" "window=fm:fm-mate-quiet" "worktree=$d/wt" "kind=secondmate" "harness=claude"
   arm_idle_record "$d/state" mate-quiet
   out=$(run_crew_state "$d" mate-quiet)
-  assert_not_contains "$out" "never started" "an idle secondmate is never a silent launch"
+  assert_not_contains "$out" "first-status-missing:" "an idle secondmate is exempt from the first-report diagnostic"
   assert_not_contains "$out" "state: blocked" "an idle secondmate does not read blocked"
   pass "an idle secondmate with no status line keeps its ordinary reading"
 }
@@ -3841,6 +3882,10 @@ test_no_run_tmux_unreadable_reads_unreachable_not_gone() {
   assert_contains "$out" "source: none" "an unreadable tmux has no state source"
   assert_contains "$out" "backend unreachable" "an unreadable tmux reads as unreachable, not gone"
   assert_not_contains "$out" "backend target gone" "an unreadable tmux is not positive death evidence"
+  : > "$d/state/feat-tmux-unread.status"
+  out=$(run_crew_state "$d" feat-tmux-unread)
+  assert_contains "$out" "backend unreachable" "an empty log cannot turn an unreachable endpoint into a live worker"
+  assert_not_contains "$out" "first-status-missing:" "an unreachable endpoint keeps its own diagnostic"
   pass "a tmux that fails to answer reads unknown/unreachable, never gone"
 }
 
@@ -7235,6 +7280,7 @@ test_captured_completed_history() {
   pass 'captured completed status yields to synthetic subsequent development'
 }
 
+test_live_worker_with_output_without_first_status_is_named
 test_captured_axi_status_shapes
 test_captured_inventory_replay
 test_captured_authority_transition
