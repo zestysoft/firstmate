@@ -1207,8 +1207,8 @@ The [`fm-spawn.sh` header](../bin/fm-spawn.sh) owns the exact base rule, and the
 
 This optional home-local JSON file configures the shared record paths for approved local-only landings and their cleanup proof.
 It is an array of objects with exactly `path` and `kind` fields.
-Paths are unique repository-relative file paths without empty, `.` or `..` components.
-Kinds are `handover` or `task-index`.
+Paths are unique repository-relative paths without empty, `.` or `..` components.
+Kinds are `handover` and `task-index` for shared files, or `record-directory` for a directory of new task documentation records.
 Without the file, the default list is:
 
 ```json
@@ -1219,8 +1219,10 @@ Without the file, the default list is:
 ```
 
 A configured path absent from all compared trees has nothing to preserve.
-Besides configured paths, replay treats newly added non-executable UTF-8 Markdown files under `docs/` as task records only after the ownership proof in the replay helper's header below.
-Source code and edits to existing documentation retain the ordinary content proof.
+To declare a project's record directory, add an entry such as `{"path":"orchestrator/records","kind":"record-directory"}` alongside its handover and task-index entries in this home's configuration.
+Replay considers newly added non-executable UTF-8 `.md` files below `docs/` or a declared record directory, including subdirectories, only after the ownership proof in the replay helper's header below.
+A directory declaration does not classify existing files or other extensions as records and does not replace the required own handover and task-index references.
+Source code, tests, configuration, and edits to existing documentation retain the ordinary content proof; declare dedicated documentation directories rather than source, test, or configuration directories.
 An empty list disables record exceptions; it does not relax the ordinary content proof.
 Invalid configuration or unreadable present records refuse landing.
 The [`fm-local-record-replay.py` header](../bin/fm-local-record-replay.py) owns supported entry formats, task identity and preservation proofs; the [`fm-merge-local.sh` header](../bin/fm-merge-local.sh) owns approval and landing serialization.

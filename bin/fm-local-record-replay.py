@@ -17,7 +17,8 @@ require unique names. Neither record keys nor positions identify this task.
 Only this task's entry may change; other entries and wrapper fields must
 match the base. The line's bytes are retained, including other objects' spelling.
 Conflicting versions of this task's own entry refuse rather than guessing.
-New non-executable UTF-8 Markdown files under docs/ may also be task records:
+New non-executable UTF-8 Markdown files under docs/ or a configured
+record-directory may also be task records:
 each must be absent from the base, contain no other indexed task identity, and be referenced
 by its exact path both in an own task-index entry's string value and in an
 own handover suffix. Existing files, other file types and executable files
@@ -265,7 +266,7 @@ def validate_preservation(path, kind, head_raw, line_raw):
             refuse(f'{path}: would remove the task index')
 
 
-def own_new_records(changed, records, other_tasks):
+def own_new_records(changed, records, directories, other_tasks):
     """Prove new documentation records through the already-validated entries."""
     references = set()
     suffixes = []
@@ -294,7 +295,8 @@ def own_new_records(changed, records, other_tasks):
     owned = {}
     for path in sorted(changed - set(records)):
         if (path in trees[base] or path not in trees[head] or
-                not path.startswith('docs/') or not path.endswith('.md') or
+                not any(path.startswith(directory + '/') for directory in directories) or
+                not path.endswith('.md') or
                 path not in references):
             continue
         token = re.compile(rb'(?<![A-Za-z0-9_./-])' + re.escape(os.fsencode(path)) +
@@ -340,16 +342,22 @@ def run():
     if not isinstance(config, list):
         refuse('local-landing-records.json must be an array')
     records = {}
+    directories = {'docs'}
+    declared = set()
     for item in config:
         if not isinstance(item, dict) or set(item) != {'path', 'kind'}:
             refuse('record configuration needs path and kind')
         path, kind = item['path'], item['kind']
         if (not isinstance(path, str) or not path or path.startswith('/') or
                 any(p in ('', '.', '..') for p in path.split('/')) or
-                str(PurePosixPath(path)) != path or path in records or
-                kind not in ('handover', 'task-index')):
+                str(PurePosixPath(path)) != path or path in declared or
+                kind not in ('handover', 'task-index', 'record-directory')):
             refuse('invalid or duplicate record configuration')
-        records[path] = kind
+        declared.add(path)
+        if kind == 'record-directory':
+            directories.add(path)
+        else:
+            records[path] = kind
     changed = set(trees[base]) | set(trees[head])
     changed = {p for p in changed if trees[base].get(p) != trees[head].get(p)}
     replacements = {}
@@ -378,7 +386,7 @@ def run():
             replacements[path] = ('100644', 'blob', oid)
     if validate_records:
         return
-    owned = own_new_records(changed, records, other_tasks)
+    owned = own_new_records(changed, records, directories, other_tasks)
     replacements.update(owned)
     record_paths = set(records) | set(owned)
     stripped = {p: trees[base].get(p) for p in record_paths}

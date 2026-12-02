@@ -1769,6 +1769,104 @@ test_record_replay_carries_own_new_files() {
   pass 'new Markdown records referenced by own handover and real task-index shapes replay and pass cleanup containment'
 }
 
+test_project_record_directory() {
+  local shape out path=orchestrator/records/local-task-findings.md
+  for shape in object array wrapped; do
+    make_record_case "project-record-$shape" HANDOFF.md orchestrator/tasks.json "$shape"
+    add_own_record_file
+    mkdir -p "$WT/orchestrator/records"
+    mv "$WT/docs/records/local-task.md" "$WT/$path"
+    perl -pi -e 's,docs/records/local-task.md,orchestrator/records/local-task-findings.md,g' "$WT/$HOFF" "$WT/$TINDEX"
+    commit_record_fixture
+    out=$(land 2>&1) && fail 'undeclared project record landed'
+    assert_contains "$out" "$path" 'undeclared refusal omitted findings path'
+    assert_contains "$out" 'changes bytes outside this task entry' 'did not reproduce current findings refusal'
+    assert_contains "$out" 'Documentation-only task record.' 'refusal omitted examined lines'
+    printf '[{"path":"HANDOFF.md","kind":"handover"},{"path":"orchestrator/tasks.json","kind":"task-index"},{"path":"orchestrator/records","kind":"record-directory"}]\n' > "$HOME_DIR/config/local-landing-records.json"
+    out=$(land 2>&1) || fail "$shape: project findings refused: $out"
+    cmp "$WT/$path" "$PROJ/$path" || fail 'project findings changed bytes'
+    cmp "$CASE/line-note" <(head -c "$(wc -c < "$CASE/line-note")" "$PROJ/$HOFF") || fail 'project findings lost line handover'
+    assert_contains "$(cat "$PROJ/$TINDEX")" 'lane-two' 'project findings lost another task'
+    ID=local-task FM_HOME="$HOME_DIR" fm_dod_local_content_in_line "$WT" "$PROJ" "$X" "$(git -C "$PROJ" rev-parse HEAD)" \
+      || fail "$shape: cleanup did not recognize project findings"
+  done
+  pass 'declared project findings replay with all real index shapes and cleanup containment'
+}
+
+test_project_record_directory_refusals() {
+  local mode path out expected
+  for mode in source test config outside prefix foreign executable existing collision shared-note shared-index unreferenced malformed duplicate; do
+    make_record_case "project-record-bad-$mode" HANDOFF.md orchestrator/tasks.json object
+    add_own_record_file
+    path=orchestrator/records/local-task-findings.md
+    mkdir -p "$WT/orchestrator/records"
+    mv "$WT/docs/records/local-task.md" "$WT/$path"
+    perl -pi -e 's,docs/records/local-task.md,orchestrator/records/local-task-findings.md,g' "$WT/$HOFF" "$WT/$TINDEX"
+    printf '[{"path":"HANDOFF.md","kind":"handover"},{"path":"orchestrator/tasks.json","kind":"task-index"},{"path":"orchestrator/records","kind":"record-directory"}]\n' > "$HOME_DIR/config/local-landing-records.json"
+    expected='Documentation-only task record.'
+    case "$mode" in
+      source|test|config|outside|prefix)
+        case "$mode" in
+          source) path=orchestrator/records/source.py ;;
+          test) path=orchestrator/records/check.test.sh ;;
+          config) path=orchestrator/records/settings.json ;;
+          outside) path=tests/findings.md ;;
+          prefix) path=orchestrator/records-other/findings.md ;;
+        esac
+        mkdir -p "$WT/$(dirname "$path")"
+        mv "$WT/orchestrator/records/local-task-findings.md" "$WT/$path"
+        python3 - "$WT/$HOFF" "$WT/$TINDEX" "$path" <<'PYFIX'
+import pathlib, sys
+for name in sys.argv[1:3]:
+    p = pathlib.Path(name)
+    p.write_text(p.read_text().replace('orchestrator/records/local-task-findings.md', sys.argv[3]))
+PYFIX
+        ;;
+      foreign) printf '\nAlso lane-two.\n' >> "$WT/$path"; expected='lane-two' ;;
+      executable) chmod +x "$WT/$path"; expected='regular non-executable file' ;;
+      existing)
+        path=approved.txt
+        printf 'changed content\n' > "$WT/$path"
+        expected='approved X' ;;
+      collision)
+        mkdir -p "$PROJ/orchestrator/records"
+        printf '# Findings\nLine gained this record.\n' > "$PROJ/$path"
+        git -C "$PROJ" add .
+        git -C "$PROJ" commit -qm line-record
+        BASE=$(git -C "$PROJ" rev-parse HEAD)
+        expected='Line gained this record.' ;;
+      shared-note)
+        perl -pi -e 's/Kept first lane line\./Changed shared line./' "$WT/$HOFF"
+        path=$HOFF; expected='Kept first lane line.' ;;
+      shared-index)
+        perl -pi -e 's/1.00/9.00/' "$WT/$TINDEX"
+        path=$TINDEX; expected='lane-one' ;;
+      unreferenced)
+        perl -pi -e 's/,"record":"orchestrator\/records\/local-task-findings.md"//' "$WT/$TINDEX" ;;
+      malformed)
+        perl -pi -e 's,orchestrator/records,../records,' "$HOME_DIR/config/local-landing-records.json"
+        path='record configuration'; expected='invalid or duplicate' ;;
+      duplicate)
+        python3 - "$HOME_DIR/config/local-landing-records.json" <<'PYFIX'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+items = json.loads(p.read_text())
+p.write_text(json.dumps(items + [items[-1]]))
+PYFIX
+        path='record configuration'; expected='invalid or duplicate' ;;
+    esac
+    commit_record_fixture
+    out=$(land 2>&1) && fail "$mode: unsafe project record landed"
+    assert_contains "$out" "$path" "$mode: refusal omitted examined path"
+    assert_contains "$out" "$expected" "$mode: refusal omitted examined content"
+    [ "$(git -C "$PROJ" rev-parse HEAD)" = "$BASE" ] || fail "$mode: refusal moved line"
+    cmp "$CASE/line-note" "$PROJ/$HOFF" || fail "$mode: refusal changed handover"
+    cmp "$CASE/line-index" "$PROJ/$TINDEX" || fail "$mode: refusal changed task index"
+    [ -z "$(git -C "$PROJ" status --porcelain)" ] || fail "$mode: refusal dirtied line"
+  done
+  pass 'declared directories keep source, tests, config, foreign content, shared edits and gained-line loss refused'
+}
+
 test_record_replay_freeform_markdown() {
   local out
   make_record_case replay-freeform
@@ -1785,7 +1883,7 @@ test_record_replay_freeform_markdown() {
   pass 'free-form task notes replay paragraphs and subheadings without requiring a heading format'
 }
 
-fm_test_run test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \
+fm_test_run test_project_record_directory test_project_record_directory_refusals test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \
   test_newer_identical_record_replay_replaces_head test_identical_record_replay_requires_newer_report \
   test_different_record_replay_keeps_head test_identical_record_replay_missing_heads_refuse \
   test_fast_forward_index_shapes_preserve_other_lanes test_record_index_shapes_preserve_other_lanes test_record_index_shapes_refuse_bad_entries test_record_replay_freeform_markdown test_record_replay_branch_race_refuses test_new_shared_files_fast_forward test_record_replay_preserves_new_line_only_index test_fast_forward_record_loss_refuses test_stale_record_replay_lands_and_contains test_record_replay_refuses_lost_lines_and_objects \
