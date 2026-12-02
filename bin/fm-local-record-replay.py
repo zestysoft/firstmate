@@ -39,6 +39,7 @@ import json
 import os
 from pathlib import PurePosixPath
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -56,7 +57,10 @@ def git(*args, data=None, env=None, check=True):
     result = subprocess.run(['git', '-C', project, *args], input=data,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     if check and result.returncode:
-        refuse('Git proof unavailable: ' + result.stderr.decode(errors='replace').strip())
+        command = ' '.join(shlex.quote(arg) for arg in ['git', '-C', project, *args])
+        errors = result.stderr.decode(errors='replace').splitlines()
+        refuse(f'Git proof unavailable: {command} failed (exit {result.returncode}; '
+               f'stderr: {errors[0] if errors else "<empty>"})')
     return result
 
 

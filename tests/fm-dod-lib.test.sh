@@ -932,4 +932,93 @@ PYINDEX
 
 test_file_proof_existing_shared_records
 
+test_local_content_failure_diagnostics() {
+  local repo="$TMP_ROOT/diagnostic-repo" wt="$TMP_ROOT/diagnostic-wt"
+  local head line raw_status=0 reason mode fakebin real_git actual_stderr config
+  fm_git_worktree "$repo" "$wt" fm/diagnostic
+  printf 'worker content\n' > "$wt/conflict.txt"
+  git -C "$wt" add conflict.txt
+  git -C "$wt" commit -qm worker
+  printf 'line content\n' > "$repo/conflict.txt"
+  git -C "$repo" add conflict.txt
+  git -C "$repo" commit -qm line
+  head=$(git -C "$wt" rev-parse HEAD)
+  line=$(git -C "$repo" rev-parse HEAD)
+  # Reproduce the plumbing command without author/committer identity. The
+  # caller supplies only its working directory, operands and object alternate.
+  (
+    unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL EMAIL
+    git -C "$wt" merge-tree --write-tree "$line" "$head"
+  ) > "$TMP_ROOT/diagnostic-stdout" 2> "$TMP_ROOT/diagnostic-stderr" || raw_status=$?
+  [ "$raw_status" -ne 0 ] || fail 'fixture merge did not fail'
+  actual_stderr=$(head -1 "$TMP_ROOT/diagnostic-stderr")
+  printf 'real merge-tree observation: %s; exit=%s; stderr=%s; identity unset\n' \
+    "$(git --version)" "$raw_status" "${actual_stderr:-<empty>}"
+  reason=$(
+    unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL EMAIL
+    fm_dod_local_content_in_line_strict "$wt" "$repo" "$head" "$line"
+  ) && fail 'real merge conflict was accepted'
+  assert_contains "$reason" 'merge-tree --write-tree' 'diagnostic omitted plumbing command'
+  assert_contains "$reason" "exit $raw_status" 'diagnostic omitted real exit status'
+  assert_contains "$reason" "stderr: ${actual_stderr:-<empty>}" 'diagnostic lost the first stderr line'
+  [[ "$reason" != *'Git 2.38 or newer required'* ]] || fail 'modern Git failure was blamed on its version'
+
+  config="$TMP_ROOT/diagnostic-config"
+  mkdir -p "$config"
+  printf '[]\n' > "$config/local-landing-records.json"
+  reason=$(
+    unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL EMAIL
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.useConfigOnly GIT_CONFIG_VALUE_0=true
+    ID=diagnostic FM_CONFIG_OVERRIDE="$config" fm_dod_local_content_in_line "$wt" "$repo" "$head" "$line"
+  ) && fail 'missing-identity fallback was accepted'
+  assert_contains "$reason" 'python3' 'fallback invocation was hidden'
+  assert_contains "$reason" '--contained' 'fallback mode was hidden'
+  assert_contains "$reason" 'commit-tree' 'fallback plumbing failure was hidden'
+  assert_contains "$reason" 'exit 128' 'fallback Git status was hidden'
+  assert_contains "$reason" 'Author identity unknown' 'fallback identity dependency was hidden'
+  [[ "$reason" != *'2.38'* ]] || fail 'identity failure was blamed on supported Git'
+  printf 'record containment observation without configured identity: %s\n' "$reason"
+
+  real_git=$(command -v git)
+  fakebin="$TMP_ROOT/diagnostic-bin"
+  mkdir -p "$fakebin"
+  cat > "$fakebin/git" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then
+  if [ "$FM_DIAGNOSTIC_MODE" = old ]; then echo 'git version 2.37.9'; else echo 'git version 2.56.1'; fi
+  exit 0
+fi
+if [ "${3:-}" = merge-tree ]; then
+  printf 'fatal: forced object read failure\nsecond error line\n' >&2
+  if [ "$FM_DIAGNOSTIC_MODE" = old ] || [ "$FM_DIAGNOSTIC_MODE" = modern-usage ]; then exit 129; fi
+  exit 128
+fi
+exec "$FM_DIAGNOSTIC_REAL_GIT" "$@"
+SH
+  chmod +x "$fakebin/git"
+  for mode in modern modern-usage old; do
+    reason=$(PATH="$fakebin:$PATH" FM_DIAGNOSTIC_REAL_GIT="$real_git" FM_DIAGNOSTIC_MODE="$mode" \
+      fm_dod_local_content_in_line_strict "$wt" "$repo" "$head" "$line") && fail "$mode: forced failure accepted"
+    assert_contains "$reason" 'merge-tree --write-tree' "$mode: command missing"
+    assert_contains "$reason" 'stderr: fatal: forced object read failure' "$mode: stderr missing"
+    [[ "$reason" != *'second error line'* ]] || fail "$mode: stderr was not limited to its first line"
+    case "$mode" in
+      old)
+        assert_contains "$reason" 'exit 129' 'old Git exit missing'
+        assert_contains "$reason" 'Git 2.37.9' 'old version was not reported'
+        assert_contains "$reason" '2.38' 'actual old Git omitted requirement' ;;
+      *)
+        [[ "$reason" != *'2.38'* ]] || fail "$mode: supported Git was blamed on version"
+        if [ "$mode" = modern ]; then
+          assert_contains "$reason" 'exit 128' 'fatal status missing'
+        else
+          assert_contains "$reason" 'exit 129' 'usage status missing'
+        fi ;;
+    esac
+  done
+  pass 'local content failures name command, status and stderr; only a measured old Git gets a version requirement'
+}
+
+test_local_content_failure_diagnostics
+
 echo "all fm-dod-lib tests passed"

@@ -942,21 +942,40 @@ fm_dod_project_default_branch() {  # <project>
 # fail closed. The merge writes only derived Git objects in the first copy.
 fm_dod_local_content_in_line_strict() (  # <worker-copy> <owning-checkout> <head> <line-head>
   local wt=$1 project=$2 head=$3 line=$4 objects merged tree path mode_head mode_line
+  local errors paths='' base merge_status first_error conflict version major minor
   objects=$(git -C "$project" rev-parse --path-format=absolute --git-path objects) || return 1
   case "$objects" in *:*) printf 'owning object path cannot be represented as a Git alternate'; return 1 ;; esac
   # shellcheck disable=SC2030 # Alternate is intentionally local to this proof subshell.
   export GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}"
   tree=$(git -C "$wt" rev-parse --verify "$line^{tree}") || return 1
-  merged=$(git -C "$wt" merge-tree --write-tree "$line" "$head" 2>/dev/null) || {
-    printf 'content merge conflicted or could not run (Git 2.38 or newer required)'
+  errors=$(mktemp "${TMPDIR:-/tmp}/fm-local-content-errors.XXXXXX") || return 1
+  trap 'rm -f -- "$errors" ${paths:+"$paths"}' EXIT
+  merged=$(git -C "$wt" merge-tree --write-tree "$line" "$head" 2>"$errors") || {
+    merge_status=$?
+    first_error=$(head -1 "$errors")
+    printf 'git -C %q merge-tree --write-tree %q %q failed (exit %s; stderr: %s)' \
+      "$wt" "$line" "$head" "$merge_status" "${first_error:-<empty>}"
+    # Conflicts are reported on stdout, after the tree/stage records, while
+    # stderr can be empty. Name the conflict rather than mistaking it for a
+    # missing capability or inventing an error line.
+    if [ "$merge_status" = 1 ]; then
+      conflict=$(printf '%s\n' "$merged" | grep -m1 '^CONFLICT' || true)
+      [ -z "$conflict" ] || printf '; %s' "$conflict"
+    fi
+    version=$(git --version 2>/dev/null) || version=
+    version=${version#git version }
+    if [[ "$version" =~ ^([0-9]+)\.([0-9]+)\. ]]; then
+      major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]}
+      if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 38 ]; }; then
+        printf '; installed Git %s is below required 2.38' "$version"
+      fi
+    fi
     return 1
   }
   [ "${merged%%$'\n'*}" = "$tree" ] || { printf 'worker changes are absent from the local line'; return 1; }
   # merge-tree may silently adopt a mode change from the line. Preserve the
   # same byte-and-mode proof as the exact-tree fallback for task-owned paths.
-  local base paths
   paths=$(mktemp "${TMPDIR:-/tmp}/fm-local-content-paths.XXXXXX") || return 1
-  trap 'rm -f -- "$paths"' EXIT
   base=$(git -C "$wt" merge-base "$head" "$line") || return 1
   git -C "$wt" diff --name-only -z --no-renames "$base" "$head" > "$paths" || return 1
   while IFS= read -r -d '' path; do
@@ -969,18 +988,24 @@ fm_dod_local_content_in_line_strict() (  # <worker-copy> <owning-checkout> <head
 # A record-only replay keeps the worker branch intact. Prove its original
 # content again with the same record parser used at landing; never trust a stamp.
 fm_dod_local_content_in_line() {  # <worker-copy> <owning-checkout> <head> <line-head>
-  local reason helper objects task
+  local reason helper objects task fallback_reason fallback_status config
   if reason=$(fm_dod_local_content_in_line_strict "$@"); then return 0; fi
   helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm-local-record-replay.py"
   task=${ID:-}
   if [ -z "$task" ]; then printf '%s' "$reason"; return 1; fi
   objects=$(git -C "$2" rev-parse --path-format=absolute --git-path objects) || return 1
   case "$objects" in *:*) printf '%s' "$reason"; return 1 ;; esac
+  config="${FM_CONFIG_OVERRIDE:-${FM_HOME:-$2}/config}/local-landing-records.json"
   # shellcheck disable=SC2031 # The strict proof subshell never changes the caller's alternates.
-  GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}" \
-    python3 "$helper" "$1" "$task" "$3" "$4" "${FM_CONFIG_OVERRIDE:-${FM_HOME:-$2}/config}/local-landing-records.json" --contained >/dev/null 2>&1 \
-    && return 0
-  printf '%s' "$reason"
+  if fallback_reason=$(GIT_ALTERNATE_OBJECT_DIRECTORIES="$objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}" \
+    python3 "$helper" "$1" "$task" "$3" "$4" "$config" --contained 2>&1 >/dev/null); then
+    return 0
+  else
+    fallback_status=$?
+  fi
+  fallback_reason=${fallback_reason%%$'\n'*}
+  printf '%s; python3 %q %q %q %q %q %q --contained failed (exit %s; stderr: %s)' \
+    "$reason" "$helper" "$1" "$task" "$3" "$4" "$config" "$fallback_status" "${fallback_reason:-<empty>}"
   return 1
 }
 
