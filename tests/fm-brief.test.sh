@@ -26,6 +26,42 @@ mkdir -p "$BRIEF_HOME/data"
 # CI and locally, where the issue #958/#1069 parser bug does not fire, so this
 # is a weak guard on its own; test_no_heredoc_in_command_substitution and the
 # macos-stock-bash CI job carry the real cross-version enforcement.
+test_project_argument_forms() {
+  local home id baseline out rc args
+  home="$TMP_ROOT/project-forms-home"
+  id="brief-project-forms"
+  mkdir -p "$home/data"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode local-only >/dev/null 2>&1 \
+    || fail "positional repository should scaffold"
+  baseline="$TMP_ROOT/project-forms-baseline.md"
+  cp "$home/data/$id/brief.md" "$baseline"
+  rm "$home/data/$id/brief.md"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode local-only --project "$ROOT" >/dev/null 2>&1 \
+    || fail "positional repository plus project directory should scaffold"
+  cmp -s "$baseline" "$home/data/$id/brief.md" || fail "project directory changed generated brief bytes"
+  rm "$home/data/$id/brief.md"
+  while IFS= read -r args; do
+    # shellcheck disable=SC2086 # Intentional argument matrix without embedded spaces.
+    out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" $args 2>&1)
+    rc=$?
+    expect_code 1 "$rc" "malformed positional arguments should exit cleanly"
+    assert_contains "$out" "expected <task-id> <repo-name>" "refusal should name accepted positional inputs"
+    case "$args" in
+      *--project*) assert_contains "$out" "does not replace it" "refusal should explain --project" ;;
+    esac
+    case "$out" in *'unbound variable'*) fail "malformed arguments reached an internal error" ;; esac
+    assert_absent "$home/data/$id/brief.md" "malformed call wrote a brief"
+  done <<'ROWS'
+brief-project-forms --project /tmp --mode local-only
+brief-project-forms --project=/tmp --mode local-only
+brief-project-forms --mode local-only
+brief-project-forms some-proj extra --mode local-only
+brief-project-forms --scout
+--mode local-only
+ROWS
+  pass "fm-brief.sh: positional repository and supplemental --project preserve bytes; malformed forms refuse cleanly"
+}
+
 test_script_parses() {
   local out rc
   out=$(bash -n "$ROOT/bin/fm-brief.sh" 2>&1); rc=$?
@@ -1835,6 +1871,7 @@ EOF
   ) || fail "worker signing fixture failed"
 }
 
+test_project_argument_forms
 test_script_parses
 test_no_heredoc_in_command_substitution
 test_help_includes_entire_header

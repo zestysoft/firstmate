@@ -98,6 +98,8 @@
 # authority and records it in the task record, and bin/fm-promote.sh honors it
 # the same way. Ship-only: a scout publishes nothing and a charter is not a
 # delivery contract.
+# The <repo-name> positional argument is required for ship and scout briefs;
+# --project <dir> supplements it and does not replace it.
 # --project <dir> is the task's project directory, used to detect when a ship
 # brief would publish to firstmate's own repository: for such a task this
 # scaffold refuses a publishing mode that the home's role or recorded consent
@@ -285,6 +287,16 @@ for a in "$@"; do
   esac
 done
 [ -z "$want_value" ] || { echo "error: --$want_value requires a value" >&2; exit 1; }
+
+# Validate positional inputs before any dereference, publication gate, or write.
+if [ -z "${POS[0]:-}" ]; then
+  echo "error: expected <task-id> <repo-name> --mode <no-mistakes|direct-PR|local-only>, <task-id> <repo-name> --scout, or <task-id> --secondmate {<project>...|--no-projects}" >&2
+  exit 1
+fi
+if [ "$KIND" != secondmate ] && { [ -z "${POS[1]:-}" ] || [ "${POS[2]+set}" = set ]; }; then
+  echo "error: expected <task-id> <repo-name> --mode <no-mistakes|direct-PR|local-only> or <task-id> <repo-name> --scout; --project <dir> supplements the positional <repo-name>, it does not replace it" >&2
+  exit 1
+fi
 
 # Ship delivery mode is an explicit per-task decision (AGENTS.md section 7). A
 # missing or invalid value stops the scaffold rather than silently defaulting.
