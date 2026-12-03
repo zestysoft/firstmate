@@ -1,0 +1,41 @@
+line before: e572815 one file per task
+line files: HANDOFF.md README.md approved.txt orchestrator/tasks/local-task.json orchestrator/tasks/old.json 
+--- bin/fm-merge-local.sh local-task
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+comparison: recorded readiness 0cc02348c9e5af6b31445a0f4e00a50e218419f5; branch fm/local-task at 0cc02348c9e5af6b31445a0f4e00a50e218419f5; local line main at e572815ccf7aed83f8b8d78b7bbcd8cbef53653a; evaluated landing unresolved.
+Resolve the refusal above, reconcile a fresh stamped readiness report with fm-crew-state.sh, and retry after configured approval; retain the branch meanwhile.
+--- exit=1
+line after: e572815 one file per task  parent==before? no
+line files: HANDOFF.md README.md approved.txt orchestrator/tasks/local-task.json orchestrator/tasks/old.json 
+HANDOFF.md on line:
+  # Handover
+deleted paths vs before: []
+worker branch unmoved? yes
+--- cleanup containment proof (--contained) against landed line
+contained exit=1
+--- --file-proof against landed line
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import json,sys; d=json.load(sys.stdin); [print(" ",f["path"],f["comparison"]) for f in d["files"]]
+                       ~~~~~~~~~^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/json/__init__.py", line 298, in load
+    return loads(fp.read(),
+        cls=cls, object_hook=object_hook,
+        parse_float=parse_float, parse_int=parse_int,
+        parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/json/__init__.py", line 352, in loads
+    return _default_decoder.decode(s)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/json/decoder.py", line 345, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/json/decoder.py", line 363, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)

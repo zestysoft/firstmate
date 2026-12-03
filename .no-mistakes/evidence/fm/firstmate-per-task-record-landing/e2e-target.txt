@@ -1,0 +1,31 @@
+line before: 19e220b one file per task
+line files: HANDOFF.md README.md approved.txt orchestrator/tasks/local-task.json orchestrator/tasks/old.json 
+--- bin/fm-merge-local.sh local-task
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+proof: replay preserved every line and task object belonging to other tasks
+note: replayed fm/local-task at 11816d08777d42497b4ca8753c38444c1db3a091, preserving records from main and entry from recorded done head 208363b4d5bc3ff84d9b32c26da682acaeec10e0
+proof: all 5 file(s) in the landed main index and checkout are byte-identical to record replay 11816d08777d42497b4ca8753c38444c1db3a091 for branch fm/local-task
+proof: all 5 path(s) on main before the landing (19e220b0fe3529d57ef2aee238a17356e275a950) are present after it except 0 confirmed deletion(s); none missing
+merged fm/local-task into local main (19e220b0fe3529d57ef2aee238a17356e275a950 -> 11816d0) in /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.xdeocW/projects/demo
+--- exit=0
+line after: 11816d0 Replay records for task local-task from 208363b4d5bc3ff84d9b32c26da682acaeec10e0  parent==before? yes
+line files: HANDOFF.md README.md approved.txt orchestrator/tasks/local-task.json orchestrator/tasks/old.json 
+HANDOFF.md on line:
+  # Handover
+  
+  ## local-task
+  Only this task entry.
+deleted paths vs before: []
+worker branch unmoved? yes
+--- cleanup containment proof (--contained) against landed line
+contained exit=0
+--- --file-proof against landed line
+  HANDOFF.md shared-containment
+  approved.txt identical
+  orchestrator/tasks/local-task.json identical

@@ -1,0 +1,64 @@
+1..60
+ok - per-task records land when the line dropped an untouched monolithic index, and a branch edit of it still refuses
+ok - declared project findings replay with all real index shapes and cleanup containment
+ok - declared directories keep source, tests, config, foreign content, shared edits and gained-line loss refused
+ok - new Markdown records referenced by own handover and real task-index shapes replay and pass cleanup containment
+ok - new task records do not authorize shared edits, foreign content, unowned records, source files or line record loss
+ok - identical file replays losing main lines refuse readiness and landing for all index shapes
+ok - a genuinely identical replay preserving main still refreshes readiness and lands
+ok - equal, older and unstamped reports cannot accept an identical replay
+ok - changed product files, handover, task index, extra paths, modes, binary bytes and deletions still refuse and preserve readiness
+ok - missing named or recorded commits cannot refresh readiness
+ok - both index shapes allow approved own-entry fast-forwards and refuse foreign loss or malformed records
+ok - keyed objects and plain arrays append or replace by task name, preserving every other byte and proving containment
+ok - both task-index shapes refuse foreign loss, rewriting, malformed entries, duplicate task names and conflicting own entries with reasons
+ok - free-form task notes replay paragraphs and subheadings without requiring a heading format
+ok - a worker ref race rolls back only the staged record replay and retains the newer branch
+ok - absent shared files have nothing to preserve in an ordinary approved fast-forward
+ok - a configured index absent in the task base and head preserves the line file byte-for-byte
+ok - even an approved fast-forward snapshot cannot drop another lane handover line
+ok - stale proven records replay line bytes, preserve other objects, leave worker intact, and pass cleanup proof
+ok - replay refuses lost handover lines, other task objects and real content, naming the loss
+note: replayed fm/local-task at fe4fb5bf17d02192acb9c52e393694e81fc9f0c7, preserving records from main and entry from recorded done head 8110501c7a2def618c25d3b38d97f6b16d8b2993
+ok - configured paths replay; malformed JSON, duplicate ids, own-entry conflicts and invalid configuration refuse
+ok - newer report refreshes a rebased head whose changed paths already landed under other names
+ok - two approved tasks with the same tree cannot roll back a successful landing
+ok - branch advance refuses, and restoring the reported X lands exactly X
+ok - missing, malformed and ambiguous done heads refuse without moving main
+ok - a refused landing and its accepted retry both leave the whole record, spawn generation included
+ok - a branch move inside the final Git invocation refuses without changing main or its checkout
+ok - a diverged default branch refuses without changing main or its checkout
+ok - approval and branch changes during the hold read refuse without moving main
+ok - captured metadata cannot pin a replacement task generation
+ok - ledger and teardown record the first done head without reacquiring or releasing caller locks
+ok - control-locked done recording skips only the control lock and publishes the head once
+ok - a ready report after rebasing the same change re-records the head and lands it
+ok - a re-read or unstamped report never moves the record to an unreported rebase
+ok - a rebase with different content, or a head off the ship branch, keeps the recorded head and refuses
+ok - a rebase of the recorded head onto a moved main lands under its new commit name
+ok - a branch rebuilt with different history but the same content as the recorded change lands
+ok - a rebased branch whose content differs from the recorded change refuses
+ok - a recorded change that conflicts with the moved main refuses even after a resolution
+ok - uncommitted work in the project checkout refuses a content-equal landing
+ok - content already on main is refused rather than landed a second time
+ok - a branch that merged main instead of rebasing refuses even with matching content
+ok - a well-formed recorded head that names no commit refuses
+ok - a landing that drops files main has refuses by name, and lands once the branch carries them
+ok - a branch that deliberately deletes a file lands once the operator confirms it by name
+ok - a content-equal rebase that deletes a file needs the same confirmation, then lands
+ok - malformed confirmation arguments refuse without landing
+ok - the supervision branch actor is refused by the landing tool itself, and main then lands
+ok - a newer ready report whose branch passed through the recorded tree and went forward replaces the head and lands whole
+ok - a branch carrying a second, unreported commit refuses rather than landing half, and lands whole once reported
+ok - a report already bound, an older one, or an unstamped one never moves the head to later work
+ok - an amended, rewritten, partly reverted, or conflict-resolved change keeps the recorded head even on a newer report
+ok - a newer report over merge history or from an older fork point keeps the recorded head
+ok - a stampless record never moves, and a task with no report or no record refuses
+ok - a newer report of the change re-applied through a resolved conflict replaces the head, twice, and lands exactly it
+ok - a re-application that revises a path, adds one, drops a row from either side, forks from an older main, or merges keeps the recorded head and refuses
+ok - a re-application through a hand-resolved binary conflict keeps the recorded head and refuses
+ok - a re-application that deletes a path main has replaces the head, then lands only once the deletion is confirmed
+ok - a stampless record, a task with no head, or a report whose content main already has never takes a re-application
+ok - every refused landing in this suite left its task record byte-identical
+FM_TEST_COMPLETE
+exit=0

@@ -1,0 +1,68 @@
+=== TARGET (84e4634e) ===
+S1 per-task project: line dropped untouched tasks.json, carries t1.json + handover byte-identical
+  [--contained] exit=0 24c937355aab7c0fe47393ab6863e2366e1504c4
+  [--file-proof] exit=0 {"base": "202494b9f41f0b0f262fcfa3c1192e8883322632", "files": [{"comparison": "shared-containment", "head": {"mode": "100644", "oid": "47078b33f7676e29513a66f04624756dc5e774b0", "type": "blob"}, "line": {"mode": "100644", "oid": "47078b33f7676e29513a66f04624756dc5e774b0", "type": "blob"}, "path": "H
+  [--validate-records] exit=0 
+S2 per-task project: line has t1.json byte-identical but not the handover entry -> landing replays the handover
+  [land] exit=0 24c937355aab7c0fe47393ab6863e2366e1504c4
+  landing tree HANDOFF.md:
+    # h
+    entry t1
+  landing tree has tasks.json? 0
+S3 ADVERSARIAL per-task file on line differs from branch bytes
+  [land] exit=1 REFUSED: record replay: orchestrator/tasks/t1.json: would lose line(s): '{"id":"t1","x":1}'
+  [--contained] exit=1 REFUSED: record replay: orchestrator/tasks/t1.json: would lose line(s): '{"id":"t1","x":1}'
+  [--file-proof] exit=1 REFUSED: record replay: orchestrator/tasks/t1.json: branch bytes, type or mode differ from the local line
+S4 ADVERSARIAL per-task file missing on line (line deleted/never got it)
+  [land] exit=1 REFUSED: record replay: orchestrator/tasks/t1.json: changes bytes outside this task entry; examined line(s): '{"id":"t1"}'
+  [--contained] exit=1 REFUSED: record replay: orchestrator/tasks/t1.json: changes bytes outside this task entry; examined line(s): '{"id":"t1"}'
+  [--file-proof] exit=1 REFUSED: record replay: orchestrator/tasks/t1.json: branch bytes, type or mode differ from the local line
+S5 ADVERSARIAL branch edits the index the line dropped
+  [land] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--contained] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--file-proof] exit=1 REFUSED: record replay: orchestrator/tasks.json: shared record is missing on one side
+S6 ADVERSARIAL branch deletes the index the line also dropped
+  [land] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--contained] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--file-proof] exit=1 REFUSED: record replay: orchestrator/tasks.json: shared record is missing on one side
+S7 monolithic index still used: branch adds its entry, line moved on (other task entry added)
+  [land] exit=0 958cb5c78be16fb43253f38a100a6c1d07e65c25
+  landing tree tasks.json:
+    {"tasks":[{"id":"old"},{"id":"t2"},
+    {"id":"t1"}
+    ]}
+S8 ADVERSARIAL monolithic: line still has index, branch loses another entry
+  [land] exit=1 REFUSED: record replay: orchestrator/tasks.json: would lose task entry 'keep': {"id":"keep"}
+  [--validate-records] exit=1 REFUSED: record replay: orchestrator/tasks.json: would lose or rewrite task entry 'keep': {"id":"keep"}
+=== BASE (0ccefe7f) ===
+S1 per-task project: line dropped untouched tasks.json, carries t1.json + handover byte-identical
+  [--contained] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--file-proof] exit=1 REFUSED: record replay: orchestrator/tasks.json: shared record is missing on one side
+  [--validate-records] exit=0 
+S2 per-task project: line has t1.json byte-identical but not the handover entry -> landing replays the handover
+  [land] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+S3 ADVERSARIAL per-task file on line differs from branch bytes
+  [land] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--contained] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--file-proof] exit=1 REFUSED: record replay: orchestrator/tasks.json: shared record is missing on one side
+S4 ADVERSARIAL per-task file missing on line (line deleted/never got it)
+  [land] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--contained] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--file-proof] exit=1 REFUSED: record replay: orchestrator/tasks.json: shared record is missing on one side
+S5 ADVERSARIAL branch edits the index the line dropped
+  [land] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--contained] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--file-proof] exit=1 REFUSED: record replay: orchestrator/tasks.json: shared record is missing on one side
+S6 ADVERSARIAL branch deletes the index the line also dropped
+  [land] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--contained] exit=1 REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+  [--file-proof] exit=1 REFUSED: record replay: orchestrator/tasks.json: shared record is missing on one side
+S7 monolithic index still used: branch adds its entry, line moved on (other task entry added)
+  [land] exit=0 958cb5c78be16fb43253f38a100a6c1d07e65c25
+  landing tree tasks.json:
+    {"tasks":[{"id":"old"},{"id":"t2"},
+    {"id":"t1"}
+    ]}
+S8 ADVERSARIAL monolithic: line still has index, branch loses another entry
+  [land] exit=1 REFUSED: record replay: orchestrator/tasks.json: would lose task entry 'keep': {"id":"keep"}
+  [--validate-records] exit=1 REFUSED: record replay: orchestrator/tasks.json: would lose or rewrite task entry 'keep': {"id":"keep"}
