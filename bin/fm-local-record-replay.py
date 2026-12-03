@@ -13,8 +13,9 @@ wrappers with exactly one task array. Keyed records identify this task by a
 non-empty string `task`; metadata and historical records without that field
 are opaque. Other records may share a task name, but this task must match at
 most one record. Arrays use `task` when present, otherwise legacy `id`, and
-require unique names; a refusal for a missing task field or a repeated id
-names the index file and the offending entry. Neither record keys nor positions identify this task.
+require unique names. Refusals name the index file and either the entry
+lacking a task field or the repeated id. Neither record keys nor positions
+identify this task.
 Only this task's entry may change; other entries and wrapper fields must
 match the base. The line's bytes are retained, including other objects' spelling.
 Conflicting versions of this task's own entry refuse rather than guessing.
