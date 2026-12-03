@@ -488,10 +488,17 @@ SH
   bootstrap=$(PATH="$home/fakebin:$PATH" FM_ROOT_OVERRIDE="$ROOT" FM_HOME="$home" \
     FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
     FM_CONFIG_OVERRIDE="$home/config" FM_BOOTSTRAP_NETWORK=skip \
-    "$ROOT/bin/fm-bootstrap.sh" 2>&1) \
-    || fail "session start could not replay cleanup after the answer: $bootstrap"
-  assert_absent "$home/state/$id.meta" "session start left the interrupted task record behind"
-  assert_absent "$home/state/$id.backlog-close" "session start left the pending record behind"
+    "$ROOT/bin/fm-bootstrap.sh" 2>&1) || :
+  assert_contains "$bootstrap" "cleanup is incomplete" \
+    "session start did not report the unfinished cleanup"
+  assert_present "$home/state/$id.meta" "session start took the record of an unfinished cleanup"
+  PATH="$home/fakebin:$PATH" FM_ROOT_OVERRIDE="$ROOT" FM_HOME="$home" \
+    FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
+    FM_CONFIG_OVERRIDE="$home/config" "$TEARDOWN" "$id" --force \
+    > "$home/teardown2.out" 2> "$home/teardown2.err" \
+    || fail "the rerun teardown did not finish the cleanup: $(cat "$home/teardown2.err")"
+  assert_absent "$home/state/$id.meta" "the rerun teardown left the interrupted task record behind"
+  assert_absent "$home/state/$id.backlog-close" "the rerun teardown left the pending record behind"
   json=$(run_bearings "$home") || fail "Bearings failed after the answer-before-replay lifecycle"
   printf '%s' "$json" | jq -e \
     --arg id "$id" --arg report "data/$id/report.md" \
@@ -675,10 +682,17 @@ SH
   bootstrap=$(PATH="$home/fakebin:$PATH" FM_ROOT_OVERRIDE="$ROOT" FM_HOME="$home" \
     FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$data" \
     FM_CONFIG_OVERRIDE="$home/config" FM_BOOTSTRAP_NETWORK=skip \
-    "$ROOT/bin/fm-bootstrap.sh" 2>&1) \
-    || fail "session start could not replay relocated cleanup after the answer: $bootstrap"
-  assert_absent "$home/state/$id.meta" "session start left the relocated task record behind"
-  assert_absent "$home/state/$id.backlog-close" "session start left the relocated pending record behind"
+    "$ROOT/bin/fm-bootstrap.sh" 2>&1) || :
+  assert_contains "$bootstrap" "cleanup is incomplete" \
+    "session start did not report the unfinished relocated cleanup"
+  assert_present "$home/state/$id.meta" "session start took the record of an unfinished relocated cleanup"
+  PATH="$home/fakebin:$PATH" FM_ROOT_OVERRIDE="$ROOT" FM_HOME="$home" \
+    FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$data" \
+    FM_CONFIG_OVERRIDE="$home/config" "$TEARDOWN" "$id" --force \
+    > "$home/teardown2.out" 2> "$home/teardown2.err" \
+    || fail "the rerun relocated teardown did not finish the cleanup: $(cat "$home/teardown2.err")"
+  assert_absent "$home/state/$id.meta" "the rerun teardown left the relocated task record behind"
+  assert_absent "$home/state/$id.backlog-close" "the rerun teardown left the relocated pending record behind"
   json=$(PATH="$home/fakebin:$PATH" FM_HOME="$home" FM_DATA_OVERRIDE="$data" \
     FM_BEARINGS_NOW=2026-07-14T12:00:00Z "$BEARINGS" --json) \
     || fail "Bearings failed after the relocated answer-before-replay lifecycle"
