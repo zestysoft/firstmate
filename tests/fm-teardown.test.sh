@@ -2797,6 +2797,48 @@ test_windowless_legacy_record_tears_down_with_the_legacy_flag() {
   pass "a windowless leftover with no spawn_gen also tears down when --legacy-record is passed"
 }
 
+test_gone_worktree_with_pushed_branch_still_tears_down() {
+  local case_dir
+  case_dir=$(make_case gone-pushed)
+  write_meta "$case_dir" no-mistakes ship
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  seed_backlog_in_flight "$case_dir"
+  wt_commit_file "$case_dir" feature.txt unique-gone-pushed "pushed work"
+  git -C "$case_dir/wt" push -q origin fm/task-x1
+  git -C "$case_dir/project" fetch -q origin
+  rm -rf "$case_dir/wt"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" \
+    || fail "gone-pushed: a gone copy whose branch is on a remote must still tear down"
+  [ "$(backlog_row_state "$case_dir")" = "done" ] \
+    || fail "gone-pushed: backlog item not closed"
+  pass "a ship whose copy is gone still tears down when its branch is on a remote"
+}
+
+test_gone_worktree_with_unlanded_branch_refuses() {
+  local case_dir rc before
+  case_dir=$(make_case gone-unlanded)
+  write_meta "$case_dir" no-mistakes ship
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  seed_backlog_in_flight "$case_dir"
+  wt_commit_file "$case_dir" feature.txt unique-gone-content "real unlanded work"
+  rm -rf "$case_dir/wt"
+  before=$(cksum "$case_dir/state/task-x1.meta" | awk '{print $1, $2}')
+
+  set +e
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+
+  expect_code 1 "$rc" "gone-unlanded: a ship whose copy is gone but whose branch is unlanded must refuse"
+  grep -q REFUSED "$case_dir/stderr" \
+    || fail "gone-unlanded: no REFUSED line"
+  [ "$(cksum "$case_dir/state/task-x1.meta" | awk '{print $1, $2}')" = "$before" ] \
+    || fail "gone-unlanded: the refusal modified the task record"
+  [ "$(backlog_row_state "$case_dir")" = in_flight ] \
+    || fail "gone-unlanded: the refusal closed the backlog item anyway"
+  pass "a ship whose copy is gone refuses while its branch holds unlanded work"
+}
+
 test_windowless_legacy_record_still_refuses_unlanded_work() {
   local case_dir rc before
   case_dir=$(make_case windowless-unlanded)
@@ -7012,6 +7054,8 @@ test_legacy_record_without_the_flag_refuses
 test_windowless_legacy_record_with_gone_worktree_tears_down
 test_windowless_legacy_record_tears_down_with_the_legacy_flag
 test_windowless_legacy_record_still_refuses_unlanded_work
+test_gone_worktree_with_unlanded_branch_refuses
+test_gone_worktree_with_pushed_branch_still_tears_down
 test_windowless_record_outside_the_leftover_class_still_refuses
 test_windowless_leftover_retries_its_retained_legacy_stamp_without_the_flag
 test_legacy_record_teardown_completes_when_landed_and_endpoint_dead

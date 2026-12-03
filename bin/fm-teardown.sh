@@ -2353,6 +2353,36 @@ validate_worktree_teardown_safety() {
   fi
 }
 
+# A ship whose isolated copy is already gone leaves no copy to inspect, but its
+# recorded branch can still live in the owning checkout with work that landed
+# nowhere. Refuse that: the branch must be reachable from a remote-tracking
+# branch (except the no-mistakes mirror) or already be in the owning checkout's
+# default line. A branch the owning checkout no longer has proves nothing is
+# stranded and proceeds, as does a record that names no branch.
+validate_gone_worktree_branch_landed() {
+  local branch ref unlanded default
+  branch=$(fm_meta_get "$META" branch)
+  [ -n "$branch" ] || return 0
+  git -C "$PROJ" show-ref --verify --quiet "refs/heads/$branch" 2>/dev/null || return 0
+  ref="refs/heads/$branch"
+  if ! unlanded=$(git -C "$PROJ" log --oneline "$ref" --not --exclude='no-mistakes/*' --remotes -- 2>/dev/null); then
+    echo "REFUSED: cannot inspect branch $branch in $PROJ for commits not on a remote." >&2
+    echo "Restore the repository, or get the captain's explicit OK to discard, then --force." >&2
+    return 1
+  fi
+  [ -n "$unlanded" ] || return 0
+  default=${BASE_BRANCH:-}
+  [ -n "$default" ] || default=$(default_branch 2>/dev/null) || default=
+  if [ -n "$default" ] && git -C "$PROJ" show-ref --verify --quiet "refs/heads/$default" \
+    && git -C "$PROJ" merge-base --is-ancestor "$ref" "refs/heads/$default" 2>/dev/null; then
+    return 0
+  fi
+  echo "REFUSED: worktree $WT is gone, but branch $branch in $PROJ has work that is not on any remote and not in ${default:-the default branch}; landing is unproven." >&2
+  printf 'unlanded commits:\n%s\n' "$(printf '%s\n' "$unlanded" | head -5)" >&2
+  echo "Push the branch or land it (bin/fm-merge-local.sh for local-only, or its PR), then re-run; or get the captain's explicit OK to discard, then --force." >&2
+  return 1
+}
+
 # Fix 1 (see script header): does the active-or-most-recent no-mistakes run in
 # worktree $1 belong to THIS task, and is it parked at a gate awaiting an agent
 # that is about to be removed? Prints nothing; returns 0 only on a genuine
@@ -3896,6 +3926,9 @@ if teardown_owns_worktree && [ -d "$WT" ] && [ "$FORCE" != "--force" ]; then
       exit 1
     fi
   fi
+elif teardown_owns_worktree && [ ! -d "$WT" ] && [ "$FORCE" != "--force" ] \
+  && [ "$KIND" != secondmate ] && [ "$KIND" != scout ]; then
+  validate_gone_worktree_branch_landed || exit 1
 fi
 
 # A Herdr close may reposition shared workspace order, so the whole
