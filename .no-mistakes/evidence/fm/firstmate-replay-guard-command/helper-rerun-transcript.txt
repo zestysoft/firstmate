@@ -1,0 +1,23 @@
+## Scenario A/B: direct helper refusal + copied re-run (default landing mode and --file-proof with alternates)
+$ cd /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//rr.v3z7KD && python3 bin/fm-local-record-replay.py owner 'task one' $H $L cfg.toml   # relative paths, task id with space
+exit=1
+REFUSED: record replay: Git proof unavailable: git -C owner merge-base 47a4a1bb58dc0867480806f7b3a01549675b95ff 72f7f4f823ed0d0eaae0236c7b9945ad5a79d89f failed (exit 128; stderr: fatal: Not a valid commit name 47a4a1bb58dc0867480806f7b3a01549675b95ff)
+Re-run this check (changes no ref, index or checkout): python3 {run-worktree}/bin/fm-local-record-replay.py /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/rr.v3z7KD/owner 'task one' 47a4a1bb58dc0867480806f7b3a01549675b95ff 72f7f4f823ed0d0eaae0236c7b9945ad5a79d89f /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/rr.v3z7KD/cfg.toml
+--- copied re-run executed from / :
+REFUSED: record replay: Git proof unavailable: git -C /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/rr.v3z7KD/owner merge-base 47a4a1bb58dc0867480806f7b3a01549675b95ff 72f7f4f823ed0d0eaae0236c7b9945ad5a79d89f failed (exit 128; stderr: fatal: Not a valid commit name 47a4a1bb58dc0867480806f7b3a01549675b95ff)
+Re-run this check (changes no ref, index or checkout): python3 {run-worktree}/bin/fm-local-record-replay.py /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/rr.v3z7KD/owner 'task one' 47a4a1bb58dc0867480806f7b3a01549675b95ff 72f7f4f823ed0d0eaae0236c7b9945ad5a79d89f /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/rr.v3z7KD/cfg.toml
+exit=1
+refs/HEAD/status unchanged: yes
+
+$ GIT_ALTERNATE_OBJECT_DIRECTORIES=owner/.git/objects python3 helper worker task $H $L cfg --file-proof  (worker lacks line commit)
+exit=1
+REFUSED: record replay: file.txt: branch bytes, type or mode differ from the local line
+Re-run this check (changes no ref, index or checkout): GIT_ALTERNATE_OBJECT_DIRECTORIES=/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//rr.v3z7KD/owner/.git/objects python3 {run-worktree}/bin/fm-local-record-replay.py /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/rr.v3z7KD/worker task-x 47a4a1bb58dc0867480806f7b3a01549675b95ff 72f7f4f823ed0d0eaae0236c7b9945ad5a79d89f /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/rr.v3z7KD/cfg --file-proof
+--- copied re-run from / with alternates unset in env:
+REFUSED: record replay: file.txt: branch bytes, type or mode differ from the local line
+Re-run this check (changes no ref, index or checkout): GIT_ALTERNATE_OBJECT_DIRECTORIES=/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//rr.v3z7KD/owner/.git/objects python3 {run-worktree}/bin/fm-local-record-replay.py /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/rr.v3z7KD/worker task-x 47a4a1bb58dc0867480806f7b3a01549675b95ff 72f7f4f823ed0d0eaae0236c7b9945ad5a79d89f /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/rr.v3z7KD/cfg --file-proof
+exit=1
+--- control: same command WITHOUT the printed alternates prefix:
+REFUSED: record replay: Git proof unavailable: git -C /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/rr.v3z7KD/worker merge-base 47a4a1bb58dc0867480806f7b3a01549675b95ff 72f7f4f823ed0d0eaae0236c7b9945ad5a79d89f failed (exit 128; stderr: fatal: Not a valid commit name 72f7f4f823ed0d0eaae0236c7b9945ad5a79d89f)
+Re-run this check (changes no ref, index or checkout): python3 {run-worktree}/bin/fm-local-record-replay.py /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/rr.v3z7KD/worker task-x 47a4a1bb58dc0867480806f7b3a01549675b95ff 72f7f4f823ed0d0eaae0236c7b9945ad5a79d89f /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/rr.v3z7KD/cfg --file-proof
+exit=1
