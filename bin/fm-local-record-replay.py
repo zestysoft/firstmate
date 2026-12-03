@@ -24,7 +24,9 @@ by its exact path both in an own task-index entry's string value and in an
 own handover suffix. Existing files, other file types and executable files
 never gain this exception. An existing line copy must be byte-identical.
 Non-record changes must merge into LINE without contributing content, with
-unchanged modes on task-changed paths. --validate-records checks normal fast-forwards for existing record loss while
+unchanged modes on task-changed paths. A task index the line no longer has
+(replaced by one file per task) is skipped when the branch left it unchanged;
+a branch that changed it still refuses. --validate-records checks normal fast-forwards for existing record loss while
 allowing new approved records. --contained proves the resulting tree
 is already LINE, for cleanup; it never authorizes rewriting worker content.
 --file-proof is an explicit cleanup-only proof: task-changed non-shared files
@@ -217,6 +219,11 @@ def task_index(path, base, head, line):
     if not base and not head:
         index(line, path)
         return line
+    if not line and base == head:
+        # The line replaced this index (for example with one file per task)
+        # and the branch never touched it: no entry of the branch is lost.
+        index(base, path)
+        return line
     b, h, l = [index(raw, path) for raw in (base, head, line)]
     if b[1] != h[1] or b[1] != l[1]:
         refuse(f'{path}: task index shape or task array name changed')
@@ -339,6 +346,11 @@ def file_proof(changed, records):
         comparison = 'identical'
         if path in records:
             raw_base, raw_head, raw_line = [blob(ref, path) for ref in (base, head, line)]
+            if (l is None and h is not None and records[path] == 'task-index' and
+                    trees[base].get(path) == h):
+                # The line dropped an index the branch left untouched.
+                index(raw_head, path)
+                continue
             if h is None or l is None:
                 refuse(f'{path}: shared record is missing on one side')
             if records[path] == 'handover':

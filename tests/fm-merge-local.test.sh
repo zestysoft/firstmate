@@ -1904,7 +1904,43 @@ test_record_replay_freeform_markdown() {
   pass 'free-form task notes replay paragraphs and subheadings without requiring a heading format'
 }
 
-fm_test_run test_project_record_directory test_project_record_directory_refusals test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \
+# A project that replaced its monolithic task index with one file per task:
+# the line dropped the index the branch never touched, and already carries the
+# branch's per-task file and handover entry byte for byte.
+test_per_task_records_replace_monolithic_index() {
+  local d="$TMP_ROOT/per-task" replay="$ROOT/bin/fm-local-record-replay.py" mode out
+  git init -q -b main "$d"
+  mkdir -p "$d/orchestrator/tasks"
+  printf '{"id":"old"}\n' > "$d/orchestrator/tasks/old.json"
+  printf '# h\n' > "$d/HANDOFF.md"
+  printf '{"tasks":[{"id":"old"}]}\n' > "$d/orchestrator/tasks.json"
+  git -C "$d" add -A
+  git -C "$d" commit -qm base
+  git -C "$d" checkout -qb fm/t1
+  printf '{"id":"t1"}\n' > "$d/orchestrator/tasks/t1.json"
+  printf 'entry t1\n' >> "$d/HANDOFF.md"
+  git -C "$d" add -A
+  git -C "$d" commit -qm work
+  git -C "$d" checkout -q main
+  git -C "$d" checkout -q fm/t1 -- orchestrator/tasks/t1.json HANDOFF.md
+  git -C "$d" rm -q orchestrator/tasks.json
+  git -C "$d" commit -qm 'one file per task'
+  for mode in --contained --file-proof --validate-records; do
+    out=$(python3 "$replay" "$d" t1 fm/t1 main "$TMP_ROOT/none.json" "$mode" 2>&1) \
+      || fail "per-task records refused with $mode: $out"
+  done
+  # A branch that edits the index the line dropped is still refused.
+  git -C "$d" checkout -q fm/t1
+  printf '{"tasks":[{"id":"old"},{"id":"t1"}]}\n' > "$d/orchestrator/tasks.json"
+  git -C "$d" commit -qam 'edit index'
+  git -C "$d" checkout -q main
+  out=$(python3 "$replay" "$d" t1 fm/t1 main "$TMP_ROOT/none.json" --contained 2>&1) \
+    && fail 'branch edit of a dropped index was accepted'
+  assert_contains "$out" 'orchestrator/tasks.json' 'refusal did not name the index'
+  pass 'per-task records land when the line dropped an untouched monolithic index, and a branch edit of it still refuses'
+}
+
+fm_test_run test_per_task_records_replace_monolithic_index test_project_record_directory test_project_record_directory_refusals test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \
   test_identical_record_replay_losing_main_refuses test_identical_replay_preserving_main_is_ready test_identical_record_replay_requires_newer_report \
   test_different_record_replay_keeps_head test_identical_record_replay_missing_heads_refuse \
   test_fast_forward_index_shapes_preserve_other_lanes test_record_index_shapes_preserve_other_lanes test_record_index_shapes_refuse_bad_entries test_record_replay_freeform_markdown test_record_replay_branch_race_refuses test_new_shared_files_fast_forward test_record_replay_preserves_new_line_only_index test_fast_forward_record_loss_refuses test_stale_record_replay_lands_and_contains test_record_replay_refuses_lost_lines_and_objects \
