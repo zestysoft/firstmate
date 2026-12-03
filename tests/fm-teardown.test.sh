@@ -3004,6 +3004,23 @@ test_gone_worktree_with_squash_merged_branch_tears_down() {
   pass "a ship whose copy is gone tears down when its branch was squash-merged upstream"
 }
 
+test_gone_worktree_discovers_merged_pr_and_records_its_url() {
+  local case_dir pr_head
+  case_dir=$(make_case gone-pr-discovery)
+  write_meta "$case_dir" no-mistakes ship
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  seed_backlog_in_flight "$case_dir"
+  wt_commit_file "$case_dir" feature.txt unique-gone-pr-discovery "merged through its PR"
+  pr_head=$(git -C "$case_dir/wt" rev-parse HEAD)
+  add_gh_pr_merged_for_head "$case_dir" "$pr_head"
+  rm -rf "$case_dir/wt"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" \
+    || fail "gone-pr-discovery: a gone copy whose merged PR is found by branch must tear down: $(cat "$case_dir/stderr")"
+  assert_grep 'https://github.com/example/repo/pull/7' "$case_dir/data/backlog.md" \
+    "gone-pr-discovery: resolved PR URL was not recorded on completion"
+  pass "a ship whose copy is gone records the merged PR it discovered by branch name"
+}
+
 test_gone_local_only_worktree_with_tree_equal_landing_tears_down() {
   local case_dir tree landed
   case_dir=$(make_case gone-local-equal)
@@ -7264,6 +7281,7 @@ test_gone_worktree_with_unlanded_branch_refuses
 test_gone_worktree_with_pushed_branch_still_tears_down
 test_gone_worktree_with_squash_merged_branch_tears_down
 test_gone_worktree_merged_only_into_local_main_refuses_outside_local_only
+test_gone_worktree_discovers_merged_pr_and_records_its_url
 test_gone_local_only_worktree_with_tree_equal_landing_tears_down
 test_gone_local_only_worktree_with_stated_file_proof_tears_down
 test_windowless_record_outside_the_leftover_class_still_refuses

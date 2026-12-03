@@ -2389,7 +2389,7 @@ validate_worktree_teardown_safety() {
 # fetched default line or its merged PR. A branch the owning checkout no longer has
 # proves nothing is stranded and proceeds, as does a record that names no branch.
 validate_gone_worktree_branch_landed() {
-  local branch ref unlanded default work_head line_head proof
+  local branch ref unlanded default work_head line_head proof saved_wt landed
   branch=$(fm_meta_get "$META" branch)
   [ -n "$branch" ] || return 0
   ref="refs/heads/$branch"
@@ -2423,8 +2423,13 @@ validate_gone_worktree_branch_landed() {
           return 0
         fi
       fi
-    elif (WT=$PROJ LANDING_REV=$ref; work_is_landed "$branch"); then
-      return 0
+    else
+      saved_wt=$WT
+      WT=$PROJ LANDING_REV=$ref
+      landed=1
+      work_is_landed "$branch" && landed=0
+      WT=$saved_wt LANDING_REV=HEAD
+      [ "$landed" = 1 ] || return 0
     fi
   fi
   echo "REFUSED: worktree $WT is gone, but branch $branch in $PROJ has work that is not on any remote and not landed in ${default:-the default branch}; landing is unproven." >&2
