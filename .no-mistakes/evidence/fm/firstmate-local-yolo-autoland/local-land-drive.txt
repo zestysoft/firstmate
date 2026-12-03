@@ -1,0 +1,27 @@
+### Scenario A: ready local-only yolo=on lane, config/auto-land present, real bin/fm-merge-local.sh
+main before: 37bdc64  lane head: 5c177a0
+$ fm-park.sh tick   (starts detached local-land)
+[tick rc=0]
+$ fm-park.sh tick   (reports)
+landed-local lane: yolo auto-landed 5c177a08aa96 on the local branch
+main after: 5c177a0  checkout status: ''
+wake queue:
+1796336249	1	check	park-on-review	check: park-on-review: landed-local lane: yolo auto-landed 5c177a08aa96 on the local branch
+$ fm-park.sh tick x2 (should be quiet)
+[end]
+
+### Scenario B: diverged main -> merge-local refuses
+local-land-refused lane: branch left untouched (REFUSED: fm/lane is not a fast-forward of main (it has diverged).)
+refs before: 2cfea04cf29086a641621b39bbd7f495d496557f 5b4669f184f9f68da2c0a00f7f000c5e739e4735 
+refs after:  2cfea04cf29086a641621b39bbd7f495d496557f 5b4669f184f9f68da2c0a00f7f000c5e739e4735 
+$ later ticks (should be quiet)
+[end]
+
+### Scenario C: yolo=off with auto-land -> never lands
+main==head? no; reports: 0
+
+### Scenario D: yolo=on, no config/auto-land -> never lands
+main==head? no
+
+### Scenario E: crew state not done -> never lands
+main==head? no
