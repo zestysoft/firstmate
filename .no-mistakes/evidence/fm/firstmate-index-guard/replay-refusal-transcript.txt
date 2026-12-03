@@ -1,0 +1,27 @@
+Direct runs of bin/fm-local-record-replay.py PROJECT local-task HEAD BASE <absent-config>
+against disposable git repos (base on main, task branch editing orchestrator/tasks.json):
+
+=== object-keyed-empty-task
+branch index: {"meta":{"reports":1},"a":{"task":""},"own":{"task":"local-task","value":"own"}}
+REFUSED: record replay: orchestrator/tasks.json: task entry (entry 'a') has no non-empty string task field: {"task": ""}
+exit=1
+=== array-missing-task
+branch index: [{"task":"lane-one"},{"value":"own"},{"task":"local-task","value":"own"}]
+REFUSED: record replay: orchestrator/tasks.json: task entry (entry 2) has no non-empty string id field: {"value": "own"}
+exit=1
+=== array-duplicate
+branch index: [{"task":"lane-one"},{"task":"lane-one"},{"task":"local-task","value":"own"}]
+REFUSED: record replay: orchestrator/tasks.json: duplicate task id(s) in task index: 'lane-one'
+exit=1
+=== wrapped-legacy-id-missing
+branch index: {"v":1,"tasks":[{"id":"lane-one"},{"id":"local-task","value":"own"},{"note":"x"}]}
+REFUSED: record replay: orchestrator/tasks.json: task entry (entry 3) has no non-empty string id field: {"note": "x"}
+exit=1
+=== object-duplicate-own
+branch index: {"a":{"task":"lane-one"},"own":{"task":"local-task","value":"own"},"own2":{"task":"local-task"}}
+REFUSED: record replay: orchestrator/tasks.json: duplicate task id(s) in task index: 'local-task'
+exit=1
+=== array-valid-own-change
+branch index: [{"task":"lane-one"},{"task":"local-task","value":"own"}]
+665d572211cf5a22b5f9d2813f620492e0b028d7   (landing tree built)
+exit=0
