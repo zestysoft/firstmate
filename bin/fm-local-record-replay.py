@@ -511,7 +511,13 @@ if __name__ == '__main__':
         print('REFUSED: record replay: ' + str(error), file=sys.stderr)
         # Name the exact re-run so a refusal never leaves the operator hunting
         # for the check; it moves no ref, index or checkout (see the header).
-        print('Re-run this check (changes no ref, index or checkout): python3 ' +
-              ' '.join(shlex.quote(a) for a in [os.path.abspath(__file__)] + sys.argv[1:]),
+        args = sys.argv[1:]
+        for i in (0, 4):
+            if i < len(args):
+                args[i] = os.path.abspath(args[i])
+        alternates = os.environ.get('GIT_ALTERNATE_OBJECT_DIRECTORIES')
+        prefix = f'GIT_ALTERNATE_OBJECT_DIRECTORIES={shlex.quote(alternates)} ' if alternates else ''
+        print('Re-run this check (changes no ref, index or checkout): ' + prefix + 'python3 ' +
+              ' '.join(shlex.quote(a) for a in [os.path.abspath(__file__)] + args),
               file=sys.stderr)
         sys.exit(1)
