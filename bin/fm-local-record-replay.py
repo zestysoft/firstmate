@@ -143,19 +143,19 @@ def index(raw, path):
         refuse(f'{path}: malformed task index: {error}')
     if isinstance(obj, list):
         shape = ('array', None)
-        tasks = obj
+        tasks = list(enumerate(obj, 1))
     elif isinstance(obj, dict):
         if (all(isinstance(value, dict) for value in obj.values()) or
                 any(isinstance(value, dict) and 'task' in value for value in obj.values())):
             shape = ('object', None)
-            tasks = [value for value in obj.values()
+            tasks = [(repr(key), value) for key, value in obj.items()
                      if isinstance(value, dict) and 'task' in value]
         else:
             arrays = [key for key, value in obj.items() if isinstance(value, list)]
             if len(arrays) != 1:
                 refuse(f'{path}: task index record values must be objects, or a wrapper must have exactly one task array')
             shape = ('wrapped', arrays[0])
-            tasks = obj[arrays[0]]
+            tasks = list(enumerate(obj[arrays[0]], 1))
     else:
         refuse(f'{path}: task index must be a JSON object or array')
 
@@ -173,7 +173,7 @@ def index(raw, path):
             refuse(f'{path}: task entry{place} has no non-empty string {field} field: {brief(value)}')
         return name
 
-    names = [identity(value, position) for position, value in enumerate(tasks, 1)]
+    names = [identity(value, place) for place, value in tasks]
     repeated = sorted({name for name in names if names.count(name) > 1})
     if names.count(task) > 1 or (shape[0] != 'object' and repeated):
         refuse(f'{path}: duplicate task id(s) in task index: ' + ', '.join(repr(name) for name in (repeated if shape[0] != 'object' else [task])))

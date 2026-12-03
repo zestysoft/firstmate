@@ -1542,6 +1542,8 @@ PYFIX
         empty-name|non-string-name)
           assert_contains "$out" 'has no non-empty string task field' "$shape $mode refusal did not name the missing task field"
           assert_contains "$out" '"value": "own"' "$shape $mode refusal did not show the offending entry"
+          if [ "$shape" = object ]; then expected="task entry (entry 'record-own')"; else expected='task entry (entry 2)'; fi
+          assert_contains "$out" "$expected" "$shape $mode refusal did not name the offending entry's place in the file"
           ;;
       esac
       [ "$(git -C "$PROJ" rev-parse HEAD)" = "$BASE" ] || fail "$shape $mode moved line"
