@@ -3003,6 +3003,26 @@ test_gone_local_only_worktree_with_tree_equal_landing_tears_down() {
   pass "a local-only ship whose copy is gone tears down when a content-equal replay landed on local main"
 }
 
+test_gone_local_only_worktree_with_stated_file_proof_tears_down() {
+  local case_dir rc=0 head line
+  case_dir=$(make_file_proof_case gone-file-proof)
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  head=$(git -C "$case_dir/wt" rev-parse HEAD)
+  line=$(git -C "$case_dir/project" rev-parse main)
+  rm -rf "$case_dir/wt"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 1 "$rc" "gone-file-proof: file proof must remain explicit for a gone copy"
+  grep -q REFUSED "$case_dir/stderr" || fail "gone-file-proof: no REFUSED line without the flag"
+  rc=0
+  run_teardown "$case_dir" --file-proven-landing > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 0 "$rc" "gone-file-proof: stated file proof should allow cleanup of a gone copy: $(cat "$case_dir/stderr")"
+  assert_absent "$case_dir/state/task-x1.meta" 'gone-file-proof: file proof did not retire task'
+  [ "$(git -C "$case_dir/project" rev-parse main)" = "$line" ] || fail 'gone-file-proof: file proof moved main'
+  [ "$(git -C "$case_dir/project" rev-parse refs/heads/fm/task-x1)" = "$head" ] || fail 'gone-file-proof: file proof deleted or moved branch'
+  [ -f "$case_dir/data/task-x1/file-landing-proof.json" ] || fail 'gone-file-proof: no file landing proof recorded'
+  pass "a local-only ship whose copy is gone tears down with an explicit audited file proof and keeps its branch"
+}
+
 test_windowless_legacy_record_still_refuses_unlanded_work() {
   local case_dir rc before
   case_dir=$(make_case windowless-unlanded)
@@ -7227,6 +7247,7 @@ test_gone_worktree_with_unlanded_branch_refuses
 test_gone_worktree_with_pushed_branch_still_tears_down
 test_gone_worktree_with_squash_merged_branch_tears_down
 test_gone_local_only_worktree_with_tree_equal_landing_tears_down
+test_gone_local_only_worktree_with_stated_file_proof_tears_down
 test_windowless_record_outside_the_leftover_class_still_refuses
 test_windowless_leftover_retries_its_retained_legacy_stamp_without_the_flag
 test_legacy_record_teardown_completes_when_landed_and_endpoint_dead

@@ -2388,7 +2388,7 @@ validate_worktree_teardown_safety() {
 # (for a PR ship) its merged PR. A branch the owning checkout no longer has
 # proves nothing is stranded and proceeds, as does a record that names no branch.
 validate_gone_worktree_branch_landed() {
-  local branch ref unlanded default work_head line_head
+  local branch ref unlanded default work_head line_head proof
   branch=$(fm_meta_get "$META" branch)
   [ -n "$branch" ] || return 0
   ref="refs/heads/$branch"
@@ -2410,9 +2410,17 @@ validate_gone_worktree_branch_landed() {
       && return 0
     if [ "$MODE" = local-only ]; then
       if work_head=$(git -C "$PROJ" rev-parse --verify --quiet "$ref^{commit}") \
-        && line_head=$(git -C "$PROJ" rev-parse --verify --quiet "refs/heads/$default^{commit}") \
-        && fm_dod_local_content_in_line "$PROJ" "$PROJ" "$work_head" "$line_head" >/dev/null; then
-        return 0
+        && line_head=$(git -C "$PROJ" rev-parse --verify --quiet "refs/heads/$default^{commit}"); then
+        if [ "$FILE_PROVEN_LANDING" = 1 ]; then
+          if proof=$(fm_dod_local_file_proof_in_line "$PROJ" "$PROJ" "$work_head" "$line_head" "$ID" "$CONFIG/local-landing-records.json" 2>&1); then
+            teardown_record_file_landing_proof "$proof" || return 1
+            TEARDOWN_FILE_PROOF_ACCEPTED=1
+            return 0
+          fi
+          echo "audited file-level proof failed: $proof" >&2
+        elif fm_dod_local_content_in_line "$PROJ" "$PROJ" "$work_head" "$line_head" >/dev/null; then
+          return 0
+        fi
       fi
     elif (WT=$PROJ LANDING_REV=$ref; work_is_landed "$branch"); then
       return 0
