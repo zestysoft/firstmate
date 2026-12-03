@@ -1,0 +1,9 @@
+### BASE commit 0ccefe7f (before the change)
+
+=================== S1 no-mistakes ship, copy gone, branch unlanded (never pushed) -> REFUSE ===================
+[setup] copy removed: gone; branch in project: 8988c4b
+$ FM_HOME=<lab> bin/fm-teardown.sh task-x1    -> exit 0
+    | proj: already current
+    | teardown task-x1 complete (window firstmate:fm-task-x1, worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.tzJAfw/projects/proj-wt)
+    | Backlog: task-x1 is closed in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.tzJAfw/data/backlog.md. Run bin/fm-tasks-axi.sh ready for dependency-cleared candidates, check date gates, and dispatch only work whose blockers are gone and date is due.
+[after] record: retired; backlog state: done

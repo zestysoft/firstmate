@@ -1,0 +1,7 @@
+ok - a ship whose copy is gone refuses while its branch holds unlanded work
+ok - a ship whose copy is gone still tears down when its branch is on a remote
+ok - a ship whose copy is gone tears down when its branch was squash-merged upstream
+ok - a non-local ship whose copy is gone refuses when its branch landed only in local main
+ok - a ship whose copy is gone records the merged PR it discovered by branch name
+ok - a local-only ship whose copy is gone tears down when a content-equal replay landed on local main
+ok - a local-only ship whose copy is gone tears down with an explicit audited file proof and keeps its branch
