@@ -1377,7 +1377,9 @@ fm_dod_local_done_head_content_identical() (  # <meta> <id> <old> <new>
 # Latch the head before reporting readiness, not at landing time. Snapshot
 # callers may supply captured meta; compare it with the live record under the
 # existing control/meta locks before publishing to the live owner only. A caller
-# already holding the live meta lock passes meta-locked and retains its locks.
+# already holding the live control lock passes control-locked and only the live
+# meta lock is taken; one already holding the live meta lock passes meta-locked
+# and retains its locks.
 # A head that differs from the latched one replaces it only when <report-at> is
 # strictly newer than the recorded local_done_at= and
 # fm_dod_local_done_head_rebased, fm_dod_local_done_head_continues, or
@@ -1391,7 +1393,7 @@ fm_dod_local_done_head_content_identical() (  # <meta> <id> <old> <new>
 # stamp, or, for each supersede rule, the first condition that rule refused
 # (FM_DOD_SUPERSEDE_REFUSAL), such as the file and recorded line a rewritten
 # change dropped. It prints nothing on success.
-fm_dod_pin_local_done_head() (  # <state> <id> <meta> <sha> <captured-meta> <report-at> [meta-locked]
+fm_dod_pin_local_done_head() (  # <state> <id> <meta> <sha> <captured-meta> <report-at> [control-locked|meta-locked]
   local state=$1 id=$2 meta=$3 sha=$4 captured=$5 at=$6 script_dir live control='' lock='' tmp='' pinned recorded_at newer=0
   script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   # These lazy imports are canonical lint roots. Keep their subshell-local
@@ -1402,13 +1404,20 @@ fm_dod_pin_local_done_head() (  # <state> <id> <meta> <sha> <captured-meta> <rep
   . "$script_dir/fm-backlog-transition-lib.sh"
   live="$state/$id.meta"
   case "$at" in *[!0-9]*) at= ;; esac
-  if [ "${7:-}" != meta-locked ]; then
-    control="$state/.control-$id.lock"
-    lock=$(fm_meta_lock_path "$live") || { printf 'its metadata lock could not be located'; return 1; }
-    fm_lock_try_acquire "$control" || { printf 'its control lock is held by another writer; retry'; return 1; }
-    trap 'fm_lock_release "$control" || true' EXIT
-    fm_lock_try_acquire "$lock" || { printf 'its metadata lock is held by another writer; retry'; return 1; }
-  fi
+  case "${7:-}" in
+    meta-locked) ;;
+    control-locked)
+      lock=$(fm_meta_lock_path "$live") || { printf 'its metadata lock could not be located'; return 1; }
+      fm_lock_try_acquire "$lock" || { printf 'its metadata lock is held by another writer; retry'; return 1; }
+      ;;
+    *)
+      control="$state/.control-$id.lock"
+      lock=$(fm_meta_lock_path "$live") || { printf 'its metadata lock could not be located'; return 1; }
+      fm_lock_try_acquire "$control" || { printf 'its control lock is held by another writer; retry'; return 1; }
+      trap 'fm_lock_release "$control" || true' EXIT
+      fm_lock_try_acquire "$lock" || { printf 'its metadata lock is held by another writer; retry'; return 1; }
+      ;;
+  esac
   trap '[ -z "$tmp" ] || rm -f -- "$tmp"; [ -z "$lock" ] || fm_lock_release "$lock" || true; [ -z "$control" ] || fm_lock_release "$control" || true' EXIT
   fm_backlog_record_present "$live" 'local readiness metadata' "$state" >/dev/null \
     || { printf 'its metadata record is missing'; return 1; }
@@ -1691,7 +1700,7 @@ fm_dod_named_head_reachable_outside_worktree() {  # <worktree> <project> <mode> 
 # output. <state> <id> <meta> supply pr=,
 # pr_head=, and the merge-notified marker; <meta> may be a captured copy
 # (bin/fm-fleet-snapshot.sh), so the marker is read from <state>.
-fm_dod_accept_ship_done() {  # <kind> <mode> <worktree> <project> <line> [<state> <id> <meta> [meta-locked]]
+fm_dod_accept_ship_done() {  # <kind> <mode> <worktree> <project> <line> [<state> <id> <meta> [control-locked|meta-locked]]
   local kind=$1 mode=$2 wt=$3 project=$4 line=$5 state=${6:-} id=${7:-} meta=${8:-} url sha gerrit captured=''
   fm_dod_should_gate_ship_done "$kind" "$mode" "$line" || return 0
   if [ "$mode" = local-only ] && [ -n "$meta" ]; then
