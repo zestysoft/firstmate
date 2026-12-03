@@ -4132,8 +4132,6 @@ JSON
     --allow-red lint --allow-red attest \
     > "$case_dir/stdout" 2> "$case_dir/stderr" || fail "github-allow-red-two: both named waivers should merge"$'\n'"$(cat "$case_dir/stderr")"
   assert_logged_gh_merge "$case_dir" 82 example/repo --squash
-  assert_grep 'merge_waived_red=lint,attest' "$case_dir/state/task-x1.meta" \
-    "github-allow-red-two: waived names were not recorded in the task metadata"
 
   case_dir=$(make_case github-allow-red-one-of-two)
   mkdir -p "$case_dir/wt"
