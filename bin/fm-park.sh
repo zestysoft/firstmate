@@ -10,7 +10,7 @@
 #   fm-park.sh land <task-id> [--if-eligible] [--detach]
 #   fm-park.sh tick
 #   fm-park.sh list
-#   fm-park.sh run <task-id> park|resume|land [<args>...]   (internal)
+#   fm-park.sh run <task-id> park|resume|land|local-land [<args>...]   (internal)
 #
 # gate is read-only: one fresh forge read of the task's recorded pr= (GitHub
 # through one gh GraphQL read, GitLab through glab api for the merge request and
@@ -112,9 +112,12 @@
 #     left to the merge poll, and a close without merge is reported once;
 #   - with config/auto-land, a local-only ship lane with yolo=on whose ready
 #     report crew state reads done lands through bin/fm-merge-local.sh with no
-#     model turn: success is reported as "landed-local", any refusal as
-#     "local-land-refused" with the branch untouched, once per recorded head
-#     (state/.local-land-<id>); every merge-local guard still applies;
+#     model turn, as a detached local-land action: success is reported as
+#     "landed-local", a refusal as "local-land-refused" with the branch
+#     untouched, and a failure after the default branch moved, or a landing the
+#     bound cut short, as "local-land-error", once per recorded head
+#     (state/.local-land-<id>, written after the report); every merge-local
+#     guard still applies;
 #   - with config/auto-land or config/park-on-review, each other idle ship lane
 #     with pr= and an armed merge poll gets one forge read:
 #     a close without merge is reported once (marker
@@ -131,17 +134,18 @@
 # removes and prints nothing, so the next tick retries. A quiet tick prints
 # nothing.
 #
-# A lane action started by tick (park, resume) or by the merge poll (land) runs
-# detached, as fm-park.sh run, in its own process group with stdio closed, so it
-# outlives the watcher iteration that started it and no tick or watcher budget
-# can cut it short. It takes the lane's lock itself (state/.review-park-<id>.lock,
-# held by every park, resume and land), so a lane runs one action at a time and
-# tick skips a lane whose lock is held. Its stdout outcome line, if any, is
-# published as state/.review-park-report-<id>-<epoch>-<pid> (a park refusal
+# A lane action started by tick (park, resume, local-land) or by the merge
+# poll (land) runs detached, as fm-park.sh run, in its own process group with
+# stdio closed, so it outlives the watcher iteration that started it and no
+# tick or watcher budget can cut it short. It takes the lane's lock itself
+# (state/.review-park-<id>.lock, held by every park, resume, land and
+# local-land), so a lane runs one action at a time and tick skips a lane whose
+# lock is held. Its stdout outcome line, if any, is published as
+# state/.review-park-report-<id>-<epoch>-<pid> (a park refusal
 # prints none), and the next tick reports it.
 # Forge reads are bounded by FM_PARK_READ_SECS (default 15). Each lifecycle
-# call an action makes (bin/fm-control.sh exit or relaunch, bin/fm-teardown.sh)
-# is bounded by FM_PARK_ACTION_SECS (default 900), a hang backstop well above
+# call an action makes (bin/fm-control.sh exit or relaunch, bin/fm-teardown.sh,
+# bin/fm-merge-local.sh) is bounded by FM_PARK_ACTION_SECS (default 900), a hang backstop well above
 # the bounded waits those owners keep themselves. A whole tick holds only reads
 # and action starts and ends within FM_PARK_TICK_SECS (default 180), well under
 # the watcher's stale grace: every read is cut to what the tick has left. A tick
@@ -785,14 +789,45 @@ cmd_land() {
   esac
 }
 
+# --- local land ------------------------------------------------------------
+
+# Lands <head> once: that script's own guards decide. The outcome is published
+# as a report, and only then is the head recorded in state/.local-land-<id>, so
+# an outcome is reported once per ready head and never lost. A non-zero exit
+# reads as a refusal with the branch untouched only when the project checkout's
+# HEAD (the default branch merge-local moves) is unchanged and the bound did
+# not cut the landing short.
+cmd_local_land() {  # <id> <head>
+  local id=$1 head=${2-} proj before after out rc=0 why line
+  [ -n "$head" ] || return 0
+  lock_try "$(lane_lock "$id")" || return 0
+  [ -f "$STATE/$id.meta" ] || return 0
+  [ "$(cat -- "$STATE/.local-land-$id" 2>/dev/null || true)" != "$head" ] || return 0
+  proj=$(fm_meta_get "$STATE/$id.meta" project)
+  before=$(git -C "$proj" rev-parse -q --verify HEAD 2>/dev/null || true)
+  out=$(fm_run_timed "$ACTION_SECS" "$MERGE_LOCAL_BIN" "$id" 2>&1) || rc=$?
+  after=$(git -C "$proj" rev-parse -q --verify HEAD 2>/dev/null || true)
+  why=$(printf '%s\n' "$out" | grep '^error:' | head -1 || true)
+  [ -n "$why" ] || why=$(printf '%s\n' "$out" | head -1)
+  if [ "$rc" = 0 ]; then
+    line="landed-local $id: yolo auto-landed $(printf '%s' "$head" | cut -c1-12) on the local branch"
+  elif [ "$before" = "$after" ] && [ "$rc" -lt 124 ]; then
+    line="local-land-refused $id: branch left untouched ($why)"
+  else
+    line="local-land-error $id: landing exited $rc with the default branch at $(printf '%s' "$after" | cut -c1-12) (was $(printf '%s' "$before" | cut -c1-12)); inspect the project checkout before anything else lands ($why)"
+  fi
+  report_write "$id" "$line" || return 1
+  printf '%s\n' "$head" > "$STATE/.local-land-$id"
+}
+
 # --- detached action -------------------------------------------------------
 
 cmd_run() {
   local id=${1-} verb=${2-} out
-  task_id_ok "$id" || die "usage: fm-park.sh run <task-id> park|resume|land [<args>...]" 2
-  case "$verb" in park|resume|land) ;; *) die "usage: fm-park.sh run <task-id> park|resume|land [<args>...]" 2 ;; esac
+  task_id_ok "$id" || die "usage: fm-park.sh run <task-id> park|resume|land|local-land [<args>...]" 2
+  case "$verb" in park|resume|land|local-land) ;; *) die "usage: fm-park.sh run <task-id> park|resume|land|local-land [<args>...]" 2 ;; esac
   shift 2
-  out=$( LOCKS_HELD=; trap release_locks EXIT; "cmd_$verb" "$id" "$@" 2>/dev/null ) || true
+  out=$( LOCKS_HELD=; trap release_locks EXIT; "cmd_${verb//-/_}" "$id" "$@" 2>/dev/null ) || true
   if [ -n "$out" ]; then
     case "$out" in *"another lifecycle action is already running"*|*"another park action still holds"*) return 0 ;; esac
     report_write "$id" "$out" || return 1
@@ -837,10 +872,10 @@ watch_parked() {  # <id>
 
 # Under config/auto-land, a local-only yolo-on ship lane whose ready report
 # crew state reads done lands through bin/fm-merge-local.sh with no model turn.
-# That script's own guards decide; a refusal leaves the branch untouched and is
-# reported once per recorded head (state/.local-land-<id> holds the head tried).
+# The tick only reads and starts the landing; it runs detached as
+# fm-park.sh run <id> local-land <head> under the lane lock.
 local_land() {  # <id>
-  local id=$1 meta head secs out rc=0 why
+  local id=$1 meta head secs out
   meta="$STATE/$id.meta"
   [ -e "$CONFIG/auto-land" ] || return 0
   [ "$(fm_meta_get "$meta" kind)" = ship ] && [ "$(fm_meta_get "$meta" mode)" = local-only ] \
@@ -852,16 +887,7 @@ local_land() {  # <id>
   secs=$(step_secs "$READ_SECS") || return 0
   out=$(FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE fm_run_timed "$secs" "$CREW_STATE_BIN" "$id" 2>/dev/null | head -1 || true)
   case "$out" in "state: done "*) ;; *) return 0 ;; esac
-  secs=$(step_secs "$ACTION_SECS") || return 0
-  out=$(fm_run_timed "$secs" "$MERGE_LOCAL_BIN" "$id" 2>&1) || rc=$?
-  printf '%s\n' "$head" > "$STATE/.local-land-$id" || return 0
-  if [ "$rc" = 0 ]; then
-    printf 'landed-local %s: yolo auto-landed %s on the local branch\n' "$id" "$(printf '%s' "$head" | cut -c1-12)"
-  else
-    why=$(printf '%s\n' "$out" | grep '^error:' | head -1 || true)
-    [ -n "$why" ] || why=$(printf '%s\n' "$out" | head -1)
-    printf 'local-land-refused %s: branch left untouched (%s)\n' "$id" "$why"
-  fi
+  action_start "$id" local-land "$head"
 }
 
 watch_unparked() {  # <id>

@@ -1350,26 +1350,44 @@ run_local_tick() {  # <world>
   FM_PARK_MERGE_LOCAL_BIN="$1/fakebin/ml.sh" run_park "$1" tick 2>&1
 }
 
+# A tick that starts the detached landing prints nothing; once its report is
+# published, the next tick reports it.
+local_tick_and_report() {  # <world> <label>
+  local out
+  out=$(run_local_tick "$1") || fail "$2: tick failed: $out"
+  [ -z "$out" ] || fail "$2: the starting tick printed: $out"
+  wait_report "$1" "$2"
+  run_local_tick "$1" || fail "$2: the reporting tick failed"
+}
+
 test_tick_lands_ready_local_only_yolo_lane_under_auto_land() {
   local w out head
   w=$(local_world ll-lands on); head=$(cat "$w/head")
   out=$(run_local_tick "$w")
-  [ "$(git -C "$w/project" rev-parse main)" != "$head" ] || fail "local-land: landed without config/auto-land"
+  sleep 1
+  [ -z "$out" ] && ! compgen -G "$w/state/.review-park-report-*" >/dev/null \
+    && [ "$(git -C "$w/project" rev-parse main)" != "$head" ] || fail "local-land: landed without config/auto-land: $out"
   : > "$w/config/auto-land"
-  out=$(run_local_tick "$w")
+  out=$(local_tick_and_report "$w" local-land)
   case "$out" in "landed-local lane: "*) ;; *) fail "local-land: no landed report: $out" ;; esac
   [ "$(git -C "$w/project" rev-parse main)" = "$head" ] || fail "local-land: main did not fast-forward to the ready head"
   [ -z "$(git -C "$w/project" status --porcelain)" ] || fail "local-land: dirty checkout"
   out=$(run_local_tick "$w")
-  [ -z "$out" ] || fail "local-land: second tick was not quiet: $out"
+  sleep 1
+  out=$out$(run_local_tick "$w")
+  [ -z "$out" ] || fail "local-land: a later tick was not quiet: $out"
 
   w=$(local_world ll-yolo-off off); : > "$w/config/auto-land"
   out=$(run_local_tick "$w")
+  sleep 1
+  out=$out$(run_local_tick "$w")
   [ -z "$out" ] && [ "$(git -C "$w/project" rev-parse main)" != "$(cat "$w/head")" ] || fail "local-land: landed with yolo off: $out"
 
   w=$(local_world ll-not-done on); : > "$w/config/auto-land"
   printf 'state: working · source: pane · busy\n' > "$w/crew-state"
   out=$(run_local_tick "$w")
+  sleep 1
+  out=$out$(run_local_tick "$w")
   [ -z "$out" ] && [ "$(git -C "$w/project" rev-parse main)" != "$(cat "$w/head")" ] || fail "local-land: landed a lane that is not ready: $out"
   pass "under config/auto-land a ready local-only yolo lane lands with no model turn; yolo off, a lane not ready, or no opt-in never lands"
 }
@@ -1381,12 +1399,47 @@ test_tick_local_land_refusal_leaves_branch_and_reports_once() {
   git -C "$(git -C "$w/project" worktree list --porcelain | awk '/^worktree /{p=$2} /fm\/lane/{print p}' | head -1)" \
     -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m advance
   before=$(git -C "$w/project" rev-parse main fm/lane)
-  out=$(run_local_tick "$w")
+  out=$(local_tick_and_report "$w" local-land-refuse)
   case "$out" in "local-land-refused lane: branch left untouched"*) ;; *) fail "local-land-refuse: $out" ;; esac
   [ "$(git -C "$w/project" rev-parse main fm/lane)" = "$before" ] || fail "local-land-refuse: a ref moved"
   out=$(run_local_tick "$w")
+  sleep 1
+  out=$out$(run_local_tick "$w")
   [ -z "$out" ] || fail "local-land-refuse: refusal repeated: $out"
   pass "a refused local landing leaves the branch untouched and is reported once per ready head"
+}
+
+# The landing outcome survives a tick that cannot record its wake, and is then
+# reported exactly once: the once-per-head marker never outruns the report.
+test_local_land_report_survives_until_its_wake_is_recorded() {
+  local w out
+  w=$(local_world ll-durable on); : > "$w/config/auto-land"
+  out=$(run_local_tick "$w")
+  [ -z "$out" ] || fail "local-land-durable: the starting tick printed: $out"
+  wait_report "$w" local-land-durable
+  mkdir "$w/state/.wake-queue"
+  out=$(FM_PARK_MERGE_LOCAL_BIN="$w/fakebin/ml.sh" run_park "$w" tick 2>/dev/null)
+  [ -z "$out" ] || fail "local-land-durable: a tick that could not record its wake printed: $out"
+  compgen -G "$w/state/.review-park-report-*" >/dev/null || fail "local-land-durable: the report was lost with its wake unrecorded"
+  rmdir "$w/state/.wake-queue"
+  out=$(run_local_tick "$w")
+  case "$out" in "landed-local lane: "*) ;; *) fail "local-land-durable: retry: $out" ;; esac
+  sleep 1
+  out=$(run_local_tick "$w")
+  [ -z "$out" ] || fail "local-land-durable: reported twice: $out"
+  pass "a local landing outcome survives until its wake is recorded, then is reported once"
+}
+
+# A landing that exits non-zero after it moved the default branch (a failed
+# post-landing proof) is never reported as a refusal with the branch untouched.
+test_local_land_error_after_main_moved_is_not_a_refusal() {
+  local w out head
+  w=$(local_world ll-moved on); : > "$w/config/auto-land"; head=$(cat "$w/head")
+  printf '#!/usr/bin/env bash\ngit -C "%s/project" merge -q --ff-only "%s" >/dev/null\necho "error: landed but the proof failed" >&2\nexit 1\n' "$w" "$head" > "$w/fakebin/ml.sh"
+  out=$(local_tick_and_report "$w" local-land-moved)
+  case "$out" in "local-land-error lane: "*"error: landed but the proof failed"*) ;; *) fail "local-land-moved: $out" ;; esac
+  [ "$(git -C "$w/project" rev-parse main)" = "$head" ] || fail "local-land-moved: fixture did not move main"
+  pass "a landing that fails after moving the default branch is reported as an error, not a refusal"
 }
 
 fm_test_run \
@@ -1430,4 +1483,6 @@ fm_test_run \
   test_reports_survive_until_their_wake_is_recorded \
   test_land_waits_for_an_action_under_way \
   test_tick_lands_ready_local_only_yolo_lane_under_auto_land \
-  test_tick_local_land_refusal_leaves_branch_and_reports_once
+  test_tick_local_land_refusal_leaves_branch_and_reports_once \
+  test_local_land_report_survives_until_its_wake_is_recorded \
+  test_local_land_error_after_main_moved_is_not_a_refusal
