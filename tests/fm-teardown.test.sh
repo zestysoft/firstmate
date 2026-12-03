@@ -2971,6 +2971,23 @@ test_gone_worktree_with_unlanded_branch_refuses() {
   pass "a ship whose copy is gone refuses while its branch holds unlanded work"
 }
 
+test_gone_worktree_merged_only_into_local_main_refuses_outside_local_only() {
+  local case_dir rc=0
+  case_dir=$(make_case gone-local-main-only)
+  write_meta "$case_dir" no-mistakes ship
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  seed_backlog_in_flight "$case_dir"
+  wt_commit_file "$case_dir" feature.txt unique-gone-local-main-only "merged locally, never pushed"
+  git -C "$case_dir/project" update-ref refs/heads/main "$(git -C "$case_dir/wt" rev-parse HEAD)"
+  rm -rf "$case_dir/wt"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 1 "$rc" "gone-local-main-only: a non-local ship merged only into local main must refuse"
+  grep -q REFUSED "$case_dir/stderr" || fail "gone-local-main-only: no REFUSED line"
+  [ "$(backlog_row_state "$case_dir")" = in_flight ] \
+    || fail "gone-local-main-only: the refusal closed the backlog item anyway"
+  pass "a non-local ship whose copy is gone refuses when its branch landed only in local main"
+}
+
 test_gone_worktree_with_squash_merged_branch_tears_down() {
   local case_dir
   case_dir=$(make_case gone-squashed)
@@ -7246,6 +7263,7 @@ test_windowless_legacy_record_still_refuses_unlanded_work
 test_gone_worktree_with_unlanded_branch_refuses
 test_gone_worktree_with_pushed_branch_still_tears_down
 test_gone_worktree_with_squash_merged_branch_tears_down
+test_gone_worktree_merged_only_into_local_main_refuses_outside_local_only
 test_gone_local_only_worktree_with_tree_equal_landing_tears_down
 test_gone_local_only_worktree_with_stated_file_proof_tears_down
 test_windowless_record_outside_the_leftover_class_still_refuses

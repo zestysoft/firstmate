@@ -2383,9 +2383,10 @@ validate_worktree_teardown_safety() {
 # recorded branch can still live in the owning checkout with work that landed
 # nowhere. Refuse that unless the owning checkout proves the landing with the
 # same proofs the live-copy check uses against the branch tip: reachable from a
-# refreshed remote-tracking branch (except the no-mistakes mirror), an ancestor
-# of the local default line, its content already in the default line, or
-# (for a PR ship) its merged PR. A branch the owning checkout no longer has
+# refreshed remote-tracking branch (except the no-mistakes mirror); for a
+# local-only ship, an ancestor of or content already in the local default line
+# (or an explicit audited file proof); otherwise its content already in the
+# fetched default line or its merged PR. A branch the owning checkout no longer has
 # proves nothing is stranded and proceeds, as does a record that names no branch.
 validate_gone_worktree_branch_landed() {
   local branch ref unlanded default work_head line_head proof
@@ -2405,10 +2406,10 @@ validate_gone_worktree_branch_landed() {
   default=${BASE_BRANCH:-}
   [ -n "$default" ] || default=$(default_branch 2>/dev/null) || default=
   if [ -n "$default" ]; then
-    git -C "$PROJ" show-ref --verify --quiet "refs/heads/$default" \
-      && git -C "$PROJ" merge-base --is-ancestor "$ref" "refs/heads/$default" 2>/dev/null \
-      && return 0
     if [ "$MODE" = local-only ]; then
+      git -C "$PROJ" show-ref --verify --quiet "refs/heads/$default" \
+        && git -C "$PROJ" merge-base --is-ancestor "$ref" "refs/heads/$default" 2>/dev/null \
+        && return 0
       if work_head=$(git -C "$PROJ" rev-parse --verify --quiet "$ref^{commit}") \
         && line_head=$(git -C "$PROJ" rev-parse --verify --quiet "refs/heads/$default^{commit}"); then
         if [ "$FILE_PROVEN_LANDING" = 1 ]; then
