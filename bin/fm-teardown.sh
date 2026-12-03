@@ -1728,7 +1728,7 @@ patch_id_for_commit() {
 
 unpushed_patches_are_in_pr_head() {
   local pr_head=$1 current base pr_patch_ids commit patch_id unpushed
-  current=$(git -C "$WT" rev-parse --verify HEAD 2>/dev/null) || return 1
+  current=$(git -C "$WT" rev-parse --verify "$LANDING_REV" 2>/dev/null) || return 1
   base=$(git -C "$WT" merge-base "$current" "$pr_head" 2>/dev/null) || return 1
   pr_patch_ids=$(
     git -C "$WT" log --format=%H "$base..$pr_head" -- 2>/dev/null \
@@ -1739,7 +1739,7 @@ unpushed_patches_are_in_pr_head() {
       | sort -u
   ) || return 1
   [ -n "$pr_patch_ids" ] || return 1
-  unpushed=$(git -C "$WT" log --format=%H HEAD --not --exclude='no-mistakes/*' --remotes -- 2>/dev/null) || return 1
+  unpushed=$(git -C "$WT" log --format=%H "$LANDING_REV" --not --exclude='no-mistakes/*' --remotes -- 2>/dev/null) || return 1
   [ -n "$unpushed" ] || return 1
   while IFS= read -r commit; do
     [ -n "$commit" ] || continue
@@ -1803,7 +1803,7 @@ pr_is_merged() {
   fi
   [ -n "$head" ] || return 1
   ensure_commit_object "$target" "$head" || return 1
-  current=$(git -C "$WT" rev-parse --verify HEAD 2>/dev/null) || return 1
+  current=$(git -C "$WT" rev-parse --verify "$LANDING_REV" 2>/dev/null) || return 1
   if git -C "$WT" merge-base --is-ancestor "$current" "$head" 2>/dev/null; then
     landed=1
   elif unpushed_patches_are_in_pr_head "$head"; then
@@ -1840,7 +1840,7 @@ content_in_default() {
   fi
   default_tree=$(git -C "$WT" rev-parse --quiet --verify "$ref^{tree}" 2>/dev/null) || return 1
   [ -n "$default_tree" ] || return 1
-  merged_tree=$(git -C "$WT" merge-tree --write-tree "$ref" HEAD 2>/dev/null) || {
+  merged_tree=$(git -C "$WT" merge-tree --write-tree "$ref" "$LANDING_REV" 2>/dev/null) || {
     merge_status=$?
     case "$merge_status" in
       1) ;; # Git completed the merge and found conflicts.
@@ -1858,6 +1858,7 @@ content_in_default() {
 # current local work is contained in the PR head, OR the content is already in the
 # default branch (fallback, which also covers the no-PR and gh-error paths). False
 # when neither proof establishes that the work landed.
+LANDING_REV=HEAD
 work_is_landed() {
   local branch=$1
   pr_is_merged "$branch" && return 0
@@ -2222,7 +2223,7 @@ refresh_remote_refs() {
   [ "$REMOTE_REFS_REFRESHED" = 0 ] || return 0
   REMOTE_REFS_REFRESHED=1
   FM_DOD_REFRESH_FAILED=
-  fm_dod_refresh_remote_refs "$WT" 30
+  fm_dod_refresh_remote_refs "${1:-$WT}" 30
 }
 
 report_remote_refresh_failure() {
@@ -2380,30 +2381,46 @@ validate_worktree_teardown_safety() {
 
 # A ship whose isolated copy is already gone leaves no copy to inspect, but its
 # recorded branch can still live in the owning checkout with work that landed
-# nowhere. Refuse that: the branch must be reachable from a remote-tracking
-# branch (except the no-mistakes mirror) or already be in the owning checkout's
-# default line. A branch the owning checkout no longer has proves nothing is
-# stranded and proceeds, as does a record that names no branch.
+# nowhere. Refuse that unless the owning checkout proves the landing with the
+# same proofs the live-copy check uses against the branch tip: reachable from a
+# refreshed remote-tracking branch (except the no-mistakes mirror), an ancestor
+# of the local default line, its content already in the default line, or
+# (for a PR ship) its merged PR. A branch the owning checkout no longer has
+# proves nothing is stranded and proceeds, as does a record that names no branch.
 validate_gone_worktree_branch_landed() {
-  local branch ref unlanded default
+  local branch ref unlanded default work_head line_head
   branch=$(fm_meta_get "$META" branch)
   [ -n "$branch" ] || return 0
-  git -C "$PROJ" show-ref --verify --quiet "refs/heads/$branch" 2>/dev/null || return 0
   ref="refs/heads/$branch"
+  git -C "$PROJ" show-ref --verify --quiet "$ref" 2>/dev/null || return 0
   if ! unlanded=$(git -C "$PROJ" log --oneline "$ref" --not --exclude='no-mistakes/*' --remotes -- 2>/dev/null); then
     echo "REFUSED: cannot inspect branch $branch in $PROJ for commits not on a remote." >&2
     echo "Restore the repository, or get the captain's explicit OK to discard, then --force." >&2
     return 1
   fi
   [ -n "$unlanded" ] || return 0
+  refresh_remote_refs "$PROJ"
+  unlanded=$(git -C "$PROJ" log --oneline "$ref" --not --exclude='no-mistakes/*' --remotes -- 2>/dev/null) || unlanded=unreadable
+  [ -n "$unlanded" ] || return 0
   default=${BASE_BRANCH:-}
   [ -n "$default" ] || default=$(default_branch 2>/dev/null) || default=
-  if [ -n "$default" ] && git -C "$PROJ" show-ref --verify --quiet "refs/heads/$default" \
-    && git -C "$PROJ" merge-base --is-ancestor "$ref" "refs/heads/$default" 2>/dev/null; then
-    return 0
+  if [ -n "$default" ]; then
+    git -C "$PROJ" show-ref --verify --quiet "refs/heads/$default" \
+      && git -C "$PROJ" merge-base --is-ancestor "$ref" "refs/heads/$default" 2>/dev/null \
+      && return 0
+    if [ "$MODE" = local-only ]; then
+      if work_head=$(git -C "$PROJ" rev-parse --verify --quiet "$ref^{commit}") \
+        && line_head=$(git -C "$PROJ" rev-parse --verify --quiet "refs/heads/$default^{commit}") \
+        && fm_dod_local_content_in_line "$PROJ" "$PROJ" "$work_head" "$line_head" >/dev/null; then
+        return 0
+      fi
+    elif (WT=$PROJ LANDING_REV=$ref; work_is_landed "$branch"); then
+      return 0
+    fi
   fi
-  echo "REFUSED: worktree $WT is gone, but branch $branch in $PROJ has work that is not on any remote and not in ${default:-the default branch}; landing is unproven." >&2
+  echo "REFUSED: worktree $WT is gone, but branch $branch in $PROJ has work that is not on any remote and not landed in ${default:-the default branch}; landing is unproven." >&2
   printf 'unlanded commits:\n%s\n' "$(printf '%s\n' "$unlanded" | head -5)" >&2
+  report_remote_refresh_failure
   echo "Push the branch or land it (bin/fm-merge-local.sh for local-only, or its PR), then re-run; or get the captain's explicit OK to discard, then --force." >&2
   return 1
 }

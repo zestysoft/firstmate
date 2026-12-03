@@ -2971,6 +2971,38 @@ test_gone_worktree_with_unlanded_branch_refuses() {
   pass "a ship whose copy is gone refuses while its branch holds unlanded work"
 }
 
+test_gone_worktree_with_squash_merged_branch_tears_down() {
+  local case_dir
+  case_dir=$(make_case gone-squashed)
+  write_meta "$case_dir" no-mistakes ship
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  seed_backlog_in_flight "$case_dir"
+  wt_commit_file "$case_dir" feature.txt unique-gone-squashed "squashed work"
+  land_on_origin_main "$case_dir" feature.txt unique-gone-squashed
+  rm -rf "$case_dir/wt"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" \
+    || fail "gone-squashed: a gone copy whose branch content was squash-merged must tear down: $(cat "$case_dir/stderr")"
+  [ "$(backlog_row_state "$case_dir")" = "done" ] \
+    || fail "gone-squashed: backlog item not closed"
+  pass "a ship whose copy is gone tears down when its branch was squash-merged upstream"
+}
+
+test_gone_local_only_worktree_with_tree_equal_landing_tears_down() {
+  local case_dir tree landed
+  case_dir=$(make_case gone-local-equal)
+  write_meta "$case_dir" local-only ship
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  wt_commit_file "$case_dir" feature.txt unique-gone-local-equal "local work"
+  tree=$(git -C "$case_dir/wt" rev-parse 'HEAD^{tree}')
+  landed=$(printf 'replayed\n' | git -C "$case_dir/project" commit-tree "$tree" -p refs/heads/main)
+  git -C "$case_dir/project" update-ref refs/heads/main "$landed"
+  rm -rf "$case_dir/wt"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" \
+    || fail "gone-local-equal: a gone local-only copy whose content-equal replay landed must tear down: $(cat "$case_dir/stderr")"
+  ! grep -q REFUSED "$case_dir/stderr" || fail "gone-local-equal: teardown printed a REFUSED line"
+  pass "a local-only ship whose copy is gone tears down when a content-equal replay landed on local main"
+}
+
 test_windowless_legacy_record_still_refuses_unlanded_work() {
   local case_dir rc before
   case_dir=$(make_case windowless-unlanded)
@@ -7193,6 +7225,8 @@ test_windowless_legacy_record_tears_down_with_the_legacy_flag
 test_windowless_legacy_record_still_refuses_unlanded_work
 test_gone_worktree_with_unlanded_branch_refuses
 test_gone_worktree_with_pushed_branch_still_tears_down
+test_gone_worktree_with_squash_merged_branch_tears_down
+test_gone_local_only_worktree_with_tree_equal_landing_tears_down
 test_windowless_record_outside_the_leftover_class_still_refuses
 test_windowless_leftover_retries_its_retained_legacy_stamp_without_the_flag
 test_legacy_record_teardown_completes_when_landed_and_endpoint_dead
