@@ -957,7 +957,17 @@ test_file_proof_refusal_rerun_reaches_owning_objects() {
   [ "$rc" -ne 0 ] || fail "copied re-run did not refuse: $rerun"
   [ "$(printf '%s\n' "$rerun" | sed -n 's/^REFUSED: //p')" = "$first" ] \
     || fail "copied re-run gave a different refusal: $rerun (expected: $first)"
-  pass 'file proof refusal prints a re-run that reaches the owning objects from any directory'
+  out=$(cd "$TMP_ROOT" && ID=rerun-task FM_CONFIG_OVERRIDE=rerun-config fm_dod_local_content_in_line "$wt" "$repo" "$head" "$line") \
+    && fail "containment fallback accepted a lost worker change: $out"
+  first=$(printf '%s\n' "$out" | sed -n 's/.* failed (exit [0-9]*; stderr: REFUSED: \(.*\))$/\1/p')
+  cmd=$(printf '%s\n' "$out" | sed -n 's/.*; \(GIT_ALTERNATE_OBJECT_DIRECTORIES=.* --contained\) failed (exit .*/\1/p')
+  [ -n "$first" ] && [ -n "$cmd" ] || fail "containment fallback named no exact re-run: $out"
+  rc=0
+  rerun=$(cd / && env -u GIT_ALTERNATE_OBJECT_DIRECTORIES bash -c "$cmd" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "copied containment re-run did not refuse: $rerun"
+  [ "$(printf '%s\n' "$rerun" | sed -n 's/^REFUSED: //p')" = "$first" ] \
+    || fail "copied containment re-run gave a different refusal: $rerun (expected: $first)"
+  pass 'file proof and containment refusals print re-runs that reach the owning objects from any directory'
 }
 
 test_file_proof_refusal_rerun_reaches_owning_objects
