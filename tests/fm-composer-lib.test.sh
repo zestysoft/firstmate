@@ -223,6 +223,26 @@ test_matrix_claude_named_session_titled_rule() {
   out=$(fm_composer_extract_selected_content "$CAPS_STYLED" "$typed")
   [ "$out" = 'fix the login bug' ] \
     || fail "named claude composer content should extract the typed text, got '$out'"
+  # Typed text longer than the pane wraps onto rows below the glyph row, so the
+  # glyph no longer sits directly on the closing rule. The composer still
+  # reads pending and its whole text reads back, or a backend that proves its
+  # own typed payload before Enter withholds Enter on every narrow named pane.
+  wrapped="transcript line"$'\n'"$titled"$'\n'"❯ list the inbox, read each msg"$'\n'"in numeric order, then mv it"$'\n'"into handled/"$'\n'"$rule"$'\n  ⏵⏵ auto mode on (shift+tab to cycle)'
+  assert_screen "named claude wrapped typed on herdr" pending "$CAPS_STYLED" "$wrapped" '' "$claude_idle"
+  out=$(fm_composer_extract_selected_content "$CAPS_STYLED" "$wrapped")
+  [ "$out" = 'list the inbox, read each msg in numeric order, then mv it into handled/' ] \
+    || fail "named claude wrapped composer should extract the whole typed text, got '$out'"
+  # Different pending text in the same composer reads back as itself, so a
+  # payload comparison still refuses Enter on it.
+  out=$(fm_composer_extract_selected_content "$CAPS_STYLED" "${wrapped/in numeric order/captain draft}")
+  [ "$out" = 'list the inbox, read each msg captain draft, then mv it into handled/' ] \
+    || fail "named claude wrapped composer should extract other pending text as-is, got '$out'"
+  # A glyph under a titled rule with a blank row, or more rows than a composer
+  # holds, before the next rule is not proven to be that rule's composer.
+  assert_screen "named claude glyph over a blank row stays unknown" unknown "$CAPS_STYLED" \
+    "transcript line"$'\n'"$titled"$'\n'"❯ old prompt"$'\n\n'"reply"$'\n'"$rule" '' "$claude_idle"
+  assert_screen "named claude glyph over a long region stays unknown" unknown "$CAPS_STYLED" \
+    "transcript line"$'\n'"$titled"$'\n'"❯ old prompt"$'\n'"r1"$'\n'"r2"$'\n'"r3"$'\n'"r4"$'\n'"r5"$'\n'"r6"$'\n'"r7"$'\n'"r8"$'\n'"$rule" '' "$claude_idle"
   # Pi non-regression: a titled rule over a blank row never proves a pi
   # composer, even with a live idle pi identity.
   assert_screen "titled pair over a blank row is not pi" unknown "$CAPS_STYLED" \
@@ -1876,15 +1896,12 @@ test_dialog_heading_and_footer_must_be_the_recorded_lines() {
   pass "a buried heading or a different last line is not the exit picker"
 }
 
-test_dialog_note_skips_the_match_when_no_sink_is_set() {
-  local screen out rc before after
+test_dialog_classification_without_a_sink() {
+  local screen out before after
   screen=$(exit_picker_screen)
   unset FM_COMPOSER_DIALOG_SINK
-  out=$(fm_composer_note_blocking_dialog "$screen"); rc=$?
-  [ "$rc" -eq 1 ] || fail "a note without a sink should return 1, got $rc"
-  [ -z "$out" ] || fail "a note without a sink should print nothing, got '$out'"
-  [ -z "${FM_COMPOSER_DIALOG_SINK:-}" ] || fail "a note without a sink must not create one"
   out=$(fm_composer_classify_screen 'styled=1' "$screen" 1)
+  [ -z "${FM_COMPOSER_DIALOG_SINK:-}" ] || fail "a classify without a sink must not create one"
   [ "$out" = pending ] || fail "classify without a sink should stay pending, got '$out'"
   trap 'true' RETURN
   before=$(trap -p RETURN)
@@ -1893,7 +1910,7 @@ test_dialog_note_skips_the_match_when_no_sink_is_set() {
   after=$(trap -p RETURN)
   trap - RETURN
   [ "$before" = "$after" ] || fail "release replaced the caller RETURN trap: $after"
-  pass "a dialog note without a sink skips the match, and release leaves a caller RETURN trap"
+  pass "classifying a Claude picker without a sink preserves its verdict, and release leaves a caller RETURN trap"
 }
 
 test_quoted_exit_picker_text_is_not_a_dialog() {
@@ -1932,29 +1949,27 @@ test_quoted_exit_picker_text_is_not_a_dialog() {
 # strip-and-scan it guards. The reference below is that full scan, run on every
 # screen without the gate; each corpus screen must get the same name and exit
 # status from both, and the corpus must hold both answers so it cannot pass
-# vacuously. A plain screen missing a phrase must be settled with no program
-# start at all, which an empty PATH makes observable, while a screen the gate
-# passes on (all phrases present, or any escape byte) must still reach sed and
-# awk.
+# vacuously. A plain screen that is no dialog candidate must be settled with no
+# program start at all, which an empty PATH makes observable, while a screen the
+# gate passes on (a dialog candidate, or any escape byte) must still reach sed
+# or awk.
 ref_blocking_dialog() {  # <screen>
-  local screen=${1-}
-  [ -n "$screen" ] || return 1
-  if printf '%s\n' "$screen" | fm_composer_strip_ansi | LC_ALL=C awk '
-    /^[ \t]*Background work is running[ \t\r]*$/ { heading = 1 }
-    heading && /^[ \t]*❯ 1\. Exit and stop tasks[ \t\r]*$/ { selected = 1 }
-    /[^ \t\r]/ { last = $0 }
-    END { exit !(selected && last ~ /^[ \t]*Enter to confirm · Esc to cancel[ \t\r]*$/) }
-  '; then
-    printf '%s' 'Claude background-task exit picker'
-    return 0
-  fi
-  return 1
+  local plain
+  plain=$(printf '%s\n' "${1-}" | fm_composer_strip_ansi)
+  _fm_composer_plain_blocking_dialog "$plain"
 }
 
 dialog_gate_corpus() {  # prints each corpus screen, NUL-terminated
-  local esc picker cr
+  local esc picker cr view codex
+  local fixtures="$ROOT/tests/fixtures/codex-0.172.0-hooks"
   esc=$(printf '\033'); cr=$(printf '\r')
   picker=$(exit_picker_screen)
+  # The Codex hook dialogs pass the same gate: plain, styled, and quoted above
+  # an idle composer, which is a miss.
+  for view in picker browser event; do
+    codex=$(<"$fixtures/$view.txt")
+    printf '%s\0' "$codex" "${codex/›/${esc}[1;7m›${esc}[0m}" "$codex"$'\n\n› '
+  done
   printf '%s\0' \
     "$picker" \
     "$(printf '%s\n' "$picker" '' '')" \
@@ -2000,13 +2015,65 @@ test_dialog_pregate_matches_the_full_scan() {
   [ -n "$err" ] || fail "a screen with every phrase did not reach the full scan"
   err=$(PATH=/nonexistent fm_composer_blocking_dialog "$(printf '\033[1mplain\033[0m')" 2>&1 >/dev/null)
   [ -n "$err" ] || fail "a styled screen did not reach the full scan"
-  pass "the dialog pre-gate gives the full scan's answer on $n screens ($hits matches) and skips sed and awk only on plain screens missing a phrase"
+  pass "the dialog pre-gate gives the full scan's answer on $n screens ($hits matches) and skips sed and awk only on plain screens that are no dialog candidate"
+}
+
+test_codex_hook_screens_hide_the_composer() {
+  local FM_COMPOSER_DIALOG_SINK='' screen capture name view caps cy hidden
+  local fixtures="$ROOT/tests/fixtures/codex-0.172.0-hooks"
+  # The captured panes above the overlay may hold a draft. The overlay is
+  # not proof of an empty composer, with or without a caller's dialog sink.
+  hidden='› a draft the operator has not submitted'
+  assert_screen 'Codex draft without an overlay' pending "$CAPS_STYLED_NOID" "$hidden"
+  for view in picker browser event; do
+    capture=$(<"$fixtures/$view.txt")
+    case "$view" in
+      picker) name='Codex hook review picker' ;;
+      *) name='Codex hook browser' ;;
+    esac
+    screen=${capture/›/$'\033[1;7m›\033[0m'}
+    assert_screen "Codex styled $view without a sink" unknown "$CAPS_STYLED_NOID" "$screen"
+    fm_composer_dialog_sink_prepare || fail 'could not prepare the dialog sink'
+    for caps in "$CAPS_STYLED_NOID" "$CAPS_PLAIN"; do
+      assert_screen "Codex $view over an unsubmitted draft" unknown "$caps" "$hidden"$'\n\n'"$screen"
+      [ "$(fm_composer_blocking_dialog_noted)" = "$name" ] || fail "did not name Codex $view"
+    done
+    cy=$(printf '%s\n' "$capture" | awk '/^›/ { print NR - 1; exit }')
+    assert_screen "Codex $view with the cursor on the selected row" unknown "$CAPS_STYLED_NOID"$'\ncursor=1' "$screen" "$cy"
+    assert_screen "Codex $view quoted above an idle composer" empty "$CAPS_STYLED_NOID" "$screen"$'\n\n› '
+    [ ! -s "$FM_COMPOSER_DIALOG_SINK" ] || fail "quoted Codex $view left a stale dialog note"
+    fm_composer_dialog_sink_release
+  done
+
+  # The published Codex 0.170.0 snapshot wraps the last item at 40 columns.
+  fm_composer_dialog_sink_prepare || fail 'could not prepare the dialog sink'
+  screen=$(printf '%s\n' '  Hooks need review' '  2 hooks are new or changed.' \
+    '  Hooks can run outside the sandbox' '  after you trust them.' '' \
+    '  1. Review hooks' '› 2. Trust all and continue' \
+    '  3. Continue without trusting (hooks' "     won't run)" '' \
+    '  enter confirm · esc skip')
+  assert_screen 'narrow multi-hook picker with another option selected' unknown "$CAPS_STYLED_NOID" "$screen"
+  [ "$(fm_composer_blocking_dialog_noted)" = 'Codex hook review picker' ] || fail 'did not name the narrow picker'
+  screen=$(printf '%s\n' '  Hooks need review' '  12 hooks are new or changed.' \
+    '> 1. Review hooks' '  2. Trust all and continue' "  3. Continue without trusting (hooks won't run)" \
+    'Press enter to confirm or esc to go back')
+  assert_screen 'classic Codex startup picker' unknown "$CAPS_PLAIN" "$screen"
+  [ "$(fm_composer_blocking_dialog_noted)" = 'Codex hook review picker' ] || fail 'did not name the classic picker'
+  screen=$(printf '%s\n' '  Hooks' '  Lifecycle hooks from config and' '  enabled plugins.' '' \
+    '  Event               Active/Installed' '› PostModelRequest    0/0' '' '  enter details · esc close')
+  assert_screen 'compact Codex hook browser' unknown "$CAPS_STYLED_NOID" "$screen"
+  [ "$(fm_composer_blocking_dialog_noted)" = 'Codex hook browser' ] || fail 'did not name the compact browser'
+  assert_screen 'ordinary Codex draft whose text resembles a menu selection' pending "$CAPS_STYLED_NOID" '› 1. Review hooks'
+  [ ! -s "$FM_COMPOSER_DIALOG_SINK" ] || fail 'a normal Codex draft was noted as a dialog'
+  fm_composer_dialog_sink_release
+  pass 'Codex hook review and browser selections do not classify as composer input or empty'
 }
 
 test_background_exit_picker_stays_pending_and_blocks_retry
+test_codex_hook_screens_hide_the_composer
 test_dialog_heading_and_footer_must_be_the_recorded_lines
 test_dialog_pregate_matches_the_full_scan
-test_dialog_note_skips_the_match_when_no_sink_is_set
+test_dialog_classification_without_a_sink
 test_quoted_exit_picker_text_is_not_a_dialog
 test_kiro_near_gray_ghost_is_stripped_and_real_text_survives
 test_kiro_palette_gray_ghost_is_stripped_and_chromatic_indexes_survive
