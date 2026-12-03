@@ -65,9 +65,10 @@
 # does not replace it with a newly read head. Omitting the flag keeps the
 # previous behavior: the live head read at verification is the matched value.
 # Reading that state needs gh and jq, and either one absent stops the merge before any
-# state is recorded. An attended --allow-red <check-name> may be passed once,
-# with the name as a separate argument; it waives only checks with that exact
-# name, still requires every other check green, and still binds the head. Its
+# state is recorded. An attended --allow-red <check-name> may be repeated,
+# each with the name as a separate argument; each waives only checks with that
+# exact name (a repeated name is harmless), every distinct waived name is
+# recorded in the task metadata as merge_waived_red=<a,b>, still requires every other check green, and still binds the head. Its
 # twin, an attended --allow-missing <check-name>, follows the same rules for one
 # required check that has not reported: it waives only that exact name, still
 # requires every other required check to have reported and every check to be
@@ -324,7 +325,6 @@ while [ "$#" -gt 0 ]; do
       ;;
     --allow-red)
       [ -n "${2:-}" ] || { echo "error: --allow-red requires a check name" >&2; exit 2; }
-      [ "${#ALLOW_RED[@]}" -eq 0 ] || { echo "error: --allow-red may be specified only once" >&2; exit 2; }
       ALLOW_RED+=("$2")
       shift 2
       ;;
@@ -1202,7 +1202,11 @@ FIELDS
   fi
   while IFS= read -r name; do
     [ -n "$name" ] || continue
-    [ "${#ALLOW_RED[@]}" -eq 0 ] || [ "${ALLOW_RED[0]}" != "$name" ] || continue
+    allowed=0
+    for check in ${ALLOW_RED[@]+"${ALLOW_RED[@]}"}; do
+      [ "$check" != "$name" ] || allowed=1
+    done
+    [ "$allowed" -eq 0 ] || continue
     FM_PR_GITHUB_CHECKS_FAILED=true
   done <<EOF
 $failed
@@ -1631,6 +1635,21 @@ require_current_away_authority() {
   fi
 }
 
+# Records every distinct --allow-red name as one merge_waived_red= line in the
+# task metadata, replacing any earlier line. Runs under the metadata lock.
+record_waived_checks() {
+  local tmp joined='' check seen=','
+  [ "${#ALLOW_RED[@]}" -gt 0 ] || return 0
+  for check in "${ALLOW_RED[@]}"; do
+    case "$seen" in *",$check,"*) continue ;; esac
+    seen="$seen$check,"
+    joined="${joined:+$joined,}$check"
+  done
+  tmp=$(mktemp "$STATE/.fm-waived.XXXXXX") || return 1
+  { grep -v '^merge_waived_red=' "$META" || true; printf 'merge_waived_red=%s\n' "$joined"; } > "$tmp" \
+    && mv -f -- "$tmp" "$META" || { rm -f -- "$tmp"; return 1; }
+}
+
 persist_accepted_merge_authority() {
   local status=0
   MERGE_META_LOCK=$(fm_meta_lock_path "$META") || return 1
@@ -1638,6 +1657,7 @@ persist_accepted_merge_authority() {
   fm_merge_authority_persist "$STATE" "$ID" "$META" \
     "$PROVIDER" "$PR_HOST" "$PR_PATH" "$PR_NUMBER" "$FM_PR_MERGE_AUTHORITY" \
     || status=1
+  [ "$status" -ne 0 ] || record_waived_checks || status=1
   fm_lock_release "$MERGE_META_LOCK" || status=1
   MERGE_META_LOCK=
   if [ "$status" -eq 0 ]; then

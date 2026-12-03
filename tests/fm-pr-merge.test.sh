@@ -4116,6 +4116,50 @@ test_github_red_checks_refuse_and_allow_red_waives_named() {
     > "$case_dir/stdout" 2> "$case_dir/stderr" || fail "github-allow-red: named waiver should merge"
   assert_logged_gh_merge "$case_dir" 81 example/repo --squash
   pass "fm-pr-merge refuses red GitHub checks and waives only a named --allow-red check"
+
+  # Repeated --allow-red: each occurrence waives exactly one named check.
+  write_two_red() {
+    printf '%s\n' "$2" > "$1/github-head"
+    cat > "$1/github-view.json" <<JSON
+{"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","headRefOid":"$2","baseRefName":"main","statusCheckRollup":[{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","name":"attest","status":"COMPLETED","conclusion":"FAILURE"}]}
+JSON
+  }
+  case_dir=$(make_case github-allow-red-two)
+  mkdir -p "$case_dir/wt"
+  add_gh_mocks "$case_dir" "$head"
+  write_two_red "$case_dir" "$head"
+  run_pr_merge "$case_dir" task-x1 https://github.com/example/repo/pull/82 \
+    --allow-red lint --allow-red attest \
+    > "$case_dir/stdout" 2> "$case_dir/stderr" || fail "github-allow-red-two: both named waivers should merge"$'\n'"$(cat "$case_dir/stderr")"
+  assert_logged_gh_merge "$case_dir" 82 example/repo --squash
+  assert_grep 'merge_waived_red=lint,attest' "$case_dir/state/task-x1.meta" \
+    "github-allow-red-two: waived names were not recorded in the task metadata"
+
+  case_dir=$(make_case github-allow-red-one-of-two)
+  mkdir -p "$case_dir/wt"
+  add_gh_mocks "$case_dir" "$head"
+  write_two_red "$case_dir" "$head"
+  rc=0
+  run_pr_merge "$case_dir" task-x1 https://github.com/example/repo/pull/83 \
+    --allow-red lint --allow-red lint \
+    > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 1 "$rc" "github-allow-red-one-of-two: an unwaived red check must refuse"
+  assert_grep "check 'attest' is not green" "$case_dir/stderr" \
+    "github-allow-red-one-of-two: the unwaived check was not named"
+  assert_no_grep "check 'lint' is not green" "$case_dir/stderr" \
+    "github-allow-red-one-of-two: the waived check was named"
+  assert_no_grep 'pr merge' "$case_dir/gh.log" \
+    "github-allow-red-one-of-two: gh pr merge ran with an unwaived red check"
+
+  case_dir=$(make_case github-allow-red-dup)
+  mkdir -p "$case_dir/wt"
+  add_gh_mocks "$case_dir" "$head"
+  write_github_red_json "$case_dir" "$head" lint
+  run_pr_merge "$case_dir" task-x1 https://github.com/example/repo/pull/84 \
+    --allow-red lint --allow-red lint \
+    > "$case_dir/stdout" 2> "$case_dir/stderr" || fail "github-allow-red-dup: repeated identical name should merge"
+  assert_logged_gh_merge "$case_dir" 84 example/repo --squash
+  pass "fm-pr-merge accepts repeated --allow-red, waiving each named check only"
 }
 
 # A draft cannot be merged, and neither can a pull request whose draft state the
@@ -4471,19 +4515,7 @@ test_allow_red_requires_one_separate_name() {
   assert_no_grep 'pr merge' "$case_dir/gh.log" \
     "github-allow-red-equals: gh pr merge ran for the equals alias"
 
-  case_dir=$(make_case github-allow-red-duplicate)
-  mkdir -p "$case_dir/wt"
-  add_gh_mocks "$case_dir" "$head"
-  write_github_red_json "$case_dir" "$head" lint
-  set +e
-  run_pr_merge "$case_dir" task-x1 https://github.com/example/repo/pull/88 \
-    --allow-red lint --allow-red unit > "$case_dir/stdout" 2> "$case_dir/stderr"
-  rc=$?
-  set -e
-  expect_code 2 "$rc" "github-allow-red-duplicate: duplicate waiver must be refused"
-  assert_no_grep 'pr merge' "$case_dir/gh.log" \
-    "github-allow-red-duplicate: gh pr merge ran for duplicate waivers"
-  pass "fm-pr-merge accepts exactly one separately named red-check waiver"
+  pass "fm-pr-merge requires each red-check waiver name as a separate argument"
 }
 
 test_away_record_permits_any_green_merge_under_away_authority() {
