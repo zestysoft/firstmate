@@ -106,6 +106,11 @@
 #     collected with this tick's close lines;
 #   - each parked lane gets one forge read; a trigger relaunches it, a merge is
 #     left to the merge poll, and a close without merge is reported once;
+#   - with config/auto-land, a local-only ship lane with yolo=on whose ready
+#     report crew state reads done lands through bin/fm-merge-local.sh with no
+#     model turn: success is reported as "landed-local", any refusal as
+#     "local-land-refused" with the branch untouched, once per recorded head
+#     (state/.local-land-<id>); every merge-local guard still applies;
 #   - with config/auto-land or config/park-on-review, each other idle ship lane
 #     with pr= and an armed merge poll gets one forge read:
 #     a close without merge is reported once (marker
@@ -178,6 +183,7 @@ export FM_HOME FM_STATE_OVERRIDE="$STATE" FM_CONFIG_OVERRIDE="$CONFIG"
 CONTROL_BIN="${FM_PARK_CONTROL_BIN:-$SCRIPT_DIR/fm-control.sh}"
 TEARDOWN_BIN="${FM_PARK_TEARDOWN_BIN:-$SCRIPT_DIR/fm-teardown.sh}"
 CREW_STATE_BIN="${FM_PARK_CREW_STATE_BIN:-$SCRIPT_DIR/fm-crew-state.sh}"
+MERGE_LOCAL_BIN="${FM_PARK_MERGE_LOCAL_BIN:-$SCRIPT_DIR/fm-merge-local.sh}"
 QUIET_SECS=${FM_PARK_QUIET_SECS:-900}
 READ_SECS=${FM_PARK_READ_SECS:-15}
 ACTION_SECS=${FM_PARK_ACTION_SECS:-900}
@@ -798,10 +804,40 @@ watch_parked() {  # <id>
   action_start "$id" resume --trigger "$triggers"
 }
 
+# Under config/auto-land, a local-only yolo-on ship lane whose ready report
+# crew state reads done lands through bin/fm-merge-local.sh with no model turn.
+# That script's own guards decide; a refusal leaves the branch untouched and is
+# reported once per recorded head (state/.local-land-<id> holds the head tried).
+local_land() {  # <id>
+  local id=$1 meta head secs out rc=0 why
+  meta="$STATE/$id.meta"
+  [ -e "$CONFIG/auto-land" ] || return 0
+  [ "$(fm_meta_get "$meta" kind)" = ship ] && [ "$(fm_meta_get "$meta" mode)" = local-only ] \
+    && [ "$(fm_meta_get "$meta" yolo)" = on ] || return 0
+  head=$(fm_meta_get "$meta" local_done_head)
+  [ -n "$head" ] || return 0
+  [ "$(cat -- "$STATE/.local-land-$id" 2>/dev/null || true)" != "$head" ] || return 0
+  ! lane_busy "$id" || return 0
+  secs=$(step_secs "$READ_SECS") || return 0
+  out=$(FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE fm_run_timed "$secs" "$CREW_STATE_BIN" "$id" 2>/dev/null | head -1 || true)
+  case "$out" in "state: done "*) ;; *) return 0 ;; esac
+  secs=$(step_secs "$ACTION_SECS") || return 0
+  out=$(fm_run_timed "$secs" "$MERGE_LOCAL_BIN" "$id" 2>&1) || rc=$?
+  printf '%s\n' "$head" > "$STATE/.local-land-$id" || return 0
+  if [ "$rc" = 0 ]; then
+    printf 'landed-local %s: yolo auto-landed %s on the local branch\n' "$id" "$(printf '%s' "$head" | cut -c1-12)"
+  else
+    why=$(printf '%s\n' "$out" | grep '^error:' | head -1 || true)
+    [ -n "$why" ] || why=$(printf '%s\n' "$out" | head -1)
+    printf 'local-land-refused %s: branch left untouched (%s)\n' "$id" "$why"
+  fi
+}
+
 watch_unparked() {  # <id>
   local id=$1 meta pr snap state result
   meta="$STATE/$id.meta"
   [ "$(fm_meta_get "$meta" kind)" != secondmate ] || return 0
+  local_land "$id"
   pr=$(fm_meta_get "$meta" pr)
   [ -n "$pr" ] && [ -f "$STATE/$id.check.sh" ] || return 0
   [ ! -e "$(record_path "$id")" ] || return 0

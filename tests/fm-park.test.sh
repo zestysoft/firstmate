@@ -1201,6 +1201,67 @@ test_land_waits_for_an_action_under_way() {
   pass "a merge-time cleanup waits for a relaunch of the same lane that is under way"
 }
 
+# A local-only lane whose ready report is accepted: mode=local-only, the
+# branch tip recorded as local_done_head=, yolo as given, landing through the
+# real bin/fm-merge-local.sh.
+local_world() {  # <name> <yolo>
+  local w
+  w=$(make_world "$1" "$GH_URL")
+  fm_write_meta "$w/state/lane.meta" \
+    "window=fm:fm-lane" "endpoint_task_id=lane" "worktree=$(git -C "$w/project" worktree list --porcelain | awk '/^worktree /{p=$2} /fm\/lane/{print p}' | head -1)" \
+    "project=$w/project" "kind=ship" "mode=local-only" "yolo=$2" "harness=claude" \
+    "branch=fm/lane" "spawn_gen=fixture-1" "local_done_head=$(cat "$w/head")"
+  rm -f "$w/state/lane.check.sh"
+  mkdir -p "$w/bin" "$w/data"
+  printf '#!/bin/sh\nexit 0\n' > "$w/bin/fm-guard.sh"; chmod +x "$w/bin/fm-guard.sh"
+  printf '#!/usr/bin/env bash\nFM_ROOT_OVERRIDE="%s" exec bash "%s/bin/fm-merge-local.sh" "$@"\n' "$w" "$ROOT" > "$w/fakebin/ml.sh"
+  chmod +x "$w/fakebin/ml.sh"
+  printf '%s\n' "$w"
+}
+
+run_local_tick() {  # <world>
+  FM_PARK_MERGE_LOCAL_BIN="$1/fakebin/ml.sh" run_park "$1" tick 2>&1
+}
+
+test_tick_lands_ready_local_only_yolo_lane_under_auto_land() {
+  local w out head
+  w=$(local_world ll-lands on); head=$(cat "$w/head")
+  out=$(run_local_tick "$w")
+  [ "$(git -C "$w/project" rev-parse main)" != "$head" ] || fail "local-land: landed without config/auto-land"
+  : > "$w/config/auto-land"
+  out=$(run_local_tick "$w")
+  case "$out" in "landed-local lane: "*) ;; *) fail "local-land: no landed report: $out" ;; esac
+  [ "$(git -C "$w/project" rev-parse main)" = "$head" ] || fail "local-land: main did not fast-forward to the ready head"
+  [ -z "$(git -C "$w/project" status --porcelain)" ] || fail "local-land: dirty checkout"
+  out=$(run_local_tick "$w")
+  [ -z "$out" ] || fail "local-land: second tick was not quiet: $out"
+
+  w=$(local_world ll-yolo-off off); : > "$w/config/auto-land"
+  out=$(run_local_tick "$w")
+  [ -z "$out" ] && [ "$(git -C "$w/project" rev-parse main)" != "$(cat "$w/head")" ] || fail "local-land: landed with yolo off: $out"
+
+  w=$(local_world ll-not-done on); : > "$w/config/auto-land"
+  printf 'state: working · source: pane · busy\n' > "$w/crew-state"
+  out=$(run_local_tick "$w")
+  [ -z "$out" ] && [ "$(git -C "$w/project" rev-parse main)" != "$(cat "$w/head")" ] || fail "local-land: landed a lane that is not ready: $out"
+  pass "under config/auto-land a ready local-only yolo lane lands with no model turn; yolo off, a lane not ready, or no opt-in never lands"
+}
+
+test_tick_local_land_refusal_leaves_branch_and_reports_once() {
+  local w out before
+  w=$(local_world ll-refuse on); : > "$w/config/auto-land"
+  git -C "$w/project" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m other
+  git -C "$(git -C "$w/project" worktree list --porcelain | awk '/^worktree /{p=$2} /fm\/lane/{print p}' | head -1)" \
+    -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m advance
+  before=$(git -C "$w/project" rev-parse main fm/lane)
+  out=$(run_local_tick "$w")
+  case "$out" in "local-land-refused lane: branch left untouched"*) ;; *) fail "local-land-refuse: $out" ;; esac
+  [ "$(git -C "$w/project" rev-parse main fm/lane)" = "$before" ] || fail "local-land-refuse: a ref moved"
+  out=$(run_local_tick "$w")
+  [ -z "$out" ] || fail "local-land-refuse: refusal repeated: $out"
+  pass "a refused local landing leaves the branch untouched and is reported once per ready head"
+}
+
 fm_test_run \
   test_github_gate_clean_and_each_unclean_condition \
   test_github_gate_refuses_until_every_required_check_reports \
@@ -1235,4 +1296,6 @@ fm_test_run \
   test_killed_cleanup_is_retried_and_reported_once \
   test_stale_cleanup_request_for_another_pr_is_dropped \
   test_reports_survive_until_their_wake_is_recorded \
-  test_land_waits_for_an_action_under_way
+  test_land_waits_for_an_action_under_way \
+  test_tick_lands_ready_local_only_yolo_lane_under_auto_land \
+  test_tick_local_land_refusal_leaves_branch_and_reports_once
