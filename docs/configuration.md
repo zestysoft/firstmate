@@ -959,7 +959,7 @@ This never touches a secondmate home's own pool, a slot leased by another task, 
 The optional local, gitignored `config/park-on-review` presence flag opts this home into stopping the idle agent of a ship lane whose PR or merge request only awaits human review.
 `config/auto-land` opts into merge-time cleanup of unparked ship lanes.
 It also lets the watcher land a local-only ship lane that has `yolo=on` and a done ready report through `bin/fm-merge-local.sh` with no model turn.
-Every guard of that script still applies, and a refusal leaves the branch untouched and is reported once per ready head.
+Every guard of that script still applies; a refusal leaves the branch untouched, and each outcome, including a refusal or a failure after the default branch moved, is reported once per ready head.
 Either flag also lets `bin/fm-teardown.sh` accept a merged GitLab merge request, including a squash or merge-train merge, as landed work when the merge request's head contains the lane's work; with neither flag, teardown does not read GitLab merge requests.
 Both flags are home-local and not inherited by secondmate homes.
 Parking never stops a worker whose newest declared wait is `paused [wait=job]` (the tag counts before the first colon or at the start of the note), the tag the generated instructions tell a worker to put on a wait for its own background job; a `paused:` line without the tag, and a `done: PR <url>` line, stay parkable.
