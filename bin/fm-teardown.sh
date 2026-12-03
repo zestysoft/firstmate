@@ -91,6 +91,10 @@
 # the attempted proof and its reason.
 # Safety is proved again after task processes are reaped, before backlog-close
 # publication, branch deletion, or worktree return.
+# A ship whose copy is already gone is not exempt: when the owning checkout
+# still has its recorded branch with commits on no remote, teardown refuses
+# unless that branch tip passes the same mode's landing proofs there
+# (validate_gone_worktree_branch_landed owns the details).
 # Scout tasks (kind=scout in meta) carve out of that check: their worktree is
 # declared scratch and the report at data/<task-id>/report.md is the work
 # product. Teardown proceeds only once the report exists and the shared
