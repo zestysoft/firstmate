@@ -1,0 +1,3 @@
+ok - an interrupted cleanup keeps the captain call recoverable and session start retains it
+not ok - session start left the interrupted task record behind
+exit=1
