@@ -1228,6 +1228,8 @@ A directory declaration does not classify existing files or other extensions as 
 Source code, tests, configuration, and edits to existing documentation retain the ordinary content proof; declare dedicated documentation directories rather than source, test, or configuration directories.
 An empty list disables record exceptions; it does not relax the ordinary content proof.
 Invalid configuration or unreadable present records refuse landing.
+Every refusal from the record-replay checker prints a second line, `Re-run this check (changes no ref, index or checkout): python3 <helper> <project> <task> <head> <line> <config> [mode]`, with the real task id and paths substituted.
+Copy that line to repeat the same check, for example after fixing the cause or while diagnosing a stalled lane; it writes only unreachable Git objects and never moves a ref, the index or a checkout.
 The [`fm-local-record-replay.py` header](../bin/fm-local-record-replay.py) owns supported entry formats, task identity and preservation proofs; the [`fm-merge-local.sh` header](../bin/fm-merge-local.sh) owns approval and landing serialization.
 
 ## Gate defaults (.no-mistakes.yaml)

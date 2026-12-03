@@ -1536,6 +1536,22 @@ PYFIX
   pass 'both index shapes allow approved own-entry fast-forwards and refuse foreign loss or malformed records'
 }
 
+# The refusal must print one exact command that repeats the same check without
+# moving any ref, index or checkout; run it and compare the repeated refusal.
+assert_reproduction_command() {  # <label> <output>
+  local cmd before after rerun rc=0
+  cmd=$(printf '%s\n' "$2" | sed -n 's/^Re-run this check (changes no ref, index or checkout): //p')
+  [ -n "$cmd" ] || fail "$1: refusal printed no reproduction command: $2"
+  assert_contains "$cmd" local-task "$1: reproduction command omits the task id"
+  assert_contains "$cmd" "$PROJ" "$1: reproduction command omits the project path"
+  before=$(git -C "$PROJ" for-each-ref; git -C "$PROJ" rev-parse HEAD; git -C "$PROJ" status --porcelain)
+  rerun=$(eval "$cmd" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "$1: reproduction command did not repeat the refusal"
+  assert_contains "$rerun" 'REFUSED: record replay' "$1: reproduction command gave a different verdict"
+  after=$(git -C "$PROJ" for-each-ref; git -C "$PROJ" rev-parse HEAD; git -C "$PROJ" status --porcelain)
+  [ "$before" = "$after" ] || fail "$1: reproduction command changed refs or checkout"
+}
+
 test_stale_record_replay_lands_and_contains() {
   local out
   make_record_case replay-records
@@ -1762,6 +1778,7 @@ test_new_record_files_do_not_relax_refusals() {
     [ "$rc" -ne 0 ] || fail "$mode: unsafe record replay landed"
     assert_contains "$out" "$path" "$mode: refusal omitted examined file"
     assert_contains "$out" "$expected" "$mode: refusal omitted examined content"
+    assert_reproduction_command "$mode" "$out"
     [ "$(git -C "$PROJ" rev-parse HEAD)" = "$BASE" ] || fail "$mode: refusal moved line"
     cmp "$CASE/line-note" "$PROJ/$HOFF" || fail "$mode: refusal changed handover"
     cmp "$CASE/line-index" "$PROJ/$TINDEX" || fail "$mode: refusal changed index"
