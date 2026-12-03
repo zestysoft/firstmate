@@ -1,0 +1,10 @@
+ok - fm-pr-merge --allow-missing is single use, attended-only, and GitHub-only like --allow-red
+ok - fm-pr-merge refuses --allow-missing on Forgejo
+ok - fm-pr-merge --allow-missing waives only its named unreported check
+ok - fm-pr-merge rechecks away presence before an attended red merge
+ok - fm-pr-merge refuses --allow-red on Forgejo
+ok - fm-pr-merge refuses --allow-red on GitLab
+ok - fm-pr-merge requires each red-check waiver name as a separate argument
+ok - fm-pr-merge keeps --allow-red scoped to its named check beside a superseded failure
+ok - fm-pr-merge refuses red GitHub checks and waives only a named --allow-red check
+ok - fm-pr-merge accepts repeated --allow-red, waiving each named check only

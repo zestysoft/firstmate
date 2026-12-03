@@ -1,0 +1,97 @@
+##### Rollup: build (ubuntu, 3.11)=FAILURE, lint=FAILURE, attestation=FAILURE, unit=SUCCESS
+
+##### BASE (0ccefe7f) script
+=== base-three
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/91 '--allow-red' 'build (ubuntu, 3.11)' '--allow-red' 'lint' '--allow-red' 'attestation' 
+  stderr: error: --allow-red may be specified only once
+  exit=2
+  gh pr merge NOT called
+
+##### TARGET (a639b11d) script
+=== target-three
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/92 '--allow-red' 'build (ubuntu, 3.11)' '--allow-red' 'lint' '--allow-red' 'attestation' 
+  stdout: armed: state/task-x1.check.sh
+  stdout: verified: https://github.com/example/repo/pull/92 is merged (state=MERGED, merged=true, isInMergeQueue=false)
+  stderr: ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  stderr: ●  WATCHER DOWN - SUPERVISION IS OFF
+  stderr: ●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+  stderr: ●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+  stderr: ●  This is a supervision warning only; the guarded operation WILL still run.
+  stderr: ●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+  stderr: ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  stderr: verified: https://github.com/example/repo/pull/92 is open and mergeable, with every unwaived required check reported and every unwaived check green at head cccccccccccccccccccccccccccccccccccccccc
+  exit=0
+  gh pr merge CALLED: pr merge 92 --repo example/repo --match-head-commit cccccccccccccccccccccccccccccccccccccccc --squash
+
+=== target-two-of-three
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/93 '--allow-red' 'build (ubuntu, 3.11)' '--allow-red' 'lint' 
+  stdout: armed: state/task-x1.check.sh
+  stderr: ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  stderr: ●  WATCHER DOWN - SUPERVISION IS OFF
+  stderr: ●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+  stderr: ●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+  stderr: ●  This is a supervision warning only; the guarded operation WILL still run.
+  stderr: ●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+  stderr: ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  stderr: error: refusing to merge https://github.com/example/repo/pull/93
+  stderr:   - check 'attestation' is not green
+  stderr: error: these checks are not green: attestation
+  exit=1
+  gh pr merge NOT called
+
+=== target-prefix-name
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/94 '--allow-red' 'build (ubuntu, 3.11)' '--allow-red' 'lint' '--allow-red' 'attest' 
+  stdout: armed: state/task-x1.check.sh
+  stderr: ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  stderr: ●  WATCHER DOWN - SUPERVISION IS OFF
+  stderr: ●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+  stderr: ●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+  stderr: ●  This is a supervision warning only; the guarded operation WILL still run.
+  stderr: ●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+  stderr: ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  stderr: error: refusing to merge https://github.com/example/repo/pull/94
+  stderr:   - check 'attestation' is not green
+  stderr: error: these checks are not green: attestation
+  exit=1
+  gh pr merge NOT called
+
+=== target-comma-split
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/95 '--allow-red' 'build (ubuntu' '--allow-red' '3.11)' '--allow-red' 'lint' '--allow-red' 'attestation' 
+  stdout: armed: state/task-x1.check.sh
+  stderr: ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  stderr: ●  WATCHER DOWN - SUPERVISION IS OFF
+  stderr: ●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+  stderr: ●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+  stderr: ●  This is a supervision warning only; the guarded operation WILL still run.
+  stderr: ●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+  stderr: ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  stderr: error: refusing to merge https://github.com/example/repo/pull/95
+  stderr:   - check 'build (ubuntu, 3.11)' is not green
+  stderr: error: these checks are not green: build (ubuntu, 3.11)
+  exit=1
+  gh pr merge NOT called
+
+=== target-dangling
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/96 '--allow-red' 'lint' '--allow-red' 
+  stderr: error: --allow-red requires a check name
+  exit=2
+  gh pr merge NOT called
+
+=== target-no-waiver
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/97 '' 
+  stdout: armed: state/task-x1.check.sh
+  stderr: ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  stderr: ●  WATCHER DOWN - SUPERVISION IS OFF
+  stderr: ●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+  stderr: ●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+  stderr: ●  This is a supervision warning only; the guarded operation WILL still run.
+  stderr: ●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+  stderr: ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  stderr: error: refusing to merge https://github.com/example/repo/pull/97
+  stderr:   - check 'attestation' is not green
+  stderr:   - check 'build (ubuntu, 3.11)' is not green
+  stderr:   - check 'lint' is not green
+  stderr: error: these checks are not green: attestation, build (ubuntu, 3.11), lint
+  exit=1
+  gh pr merge NOT called
+
