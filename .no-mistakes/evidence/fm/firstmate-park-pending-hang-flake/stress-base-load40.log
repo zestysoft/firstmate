@@ -1,0 +1,1 @@
+pending-hang-only-base.sh load=40 runs=20 pass=20 fail=0

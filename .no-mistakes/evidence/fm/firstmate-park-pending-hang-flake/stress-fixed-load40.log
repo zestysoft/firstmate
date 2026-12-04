@@ -1,0 +1,4 @@
+./stress.sh: line 10: 18302 Terminated: 15          ( while :; do
+    :;
+done )
+pending-hang-only.sh load=40 runs=20 pass=20 fail=0

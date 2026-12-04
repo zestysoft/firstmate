@@ -1,0 +1,10 @@
+Summary of tests/fm-park.test.sh case test_hung_pending_check_ends_within_the_tick, single-case runner, 10-CPU macOS host,
+CPU load = N `perl -e '1 while 1'` loops, 10 parallel copies per round (driver: stress-driver.sh)
+
+idle (8 parallel x2):      base e1279d55 16/16 pass   fix 542f6ceb 16/16 pass
+20 load loops:             base 55/60 pass (5 x "the tick did not save the lane it never reached" = CI flake reproduced)
+                           fix  40/40 pass
+40 load loops:             base 19/20 pass (1 x same CI message)
+                           fix   2/40 pass (38 x "the tick never reached the hung agent check" - new guard)
+mutant (fix guard + old 2s budget), 20 loops: 0/40 pass, all "never reached the hung agent check"
+(an earlier zsh-driven attempt printed bogus counts because its wait never ran; it was discarded)

@@ -1,0 +1,9 @@
+not ok - pending-hang: the tick did not save the lane it never reached
+not ok - pending-hang: the tick did not save the lane it never reached
+[variant=old load_loops=20 runs=20] pass=18 fail=2
+not ok - pending-hang: the tick did not save the lane it never reached
+not ok - pending-hang: the tick did not save the lane it never reached
+not ok - pending-hang: the tick did not save the lane it never reached
+[variant=old load_loops=20 runs=40] pass=37 fail=3
+not ok - pending-hang: the tick did not save the lane it never reached
+[variant=old load_loops=40 runs=20] pass=19 fail=1

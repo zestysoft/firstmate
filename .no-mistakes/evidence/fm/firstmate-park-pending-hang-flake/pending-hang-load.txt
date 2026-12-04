@@ -1,0 +1,5 @@
+one.sh loops=40: pass=20 fail=0 of 20
+base.sh loops=40: pass=20 fail=0 of 20
+not ok - pending-hang: the tick did not save the lane it never reached
+base.sh loops=100: pass=19 fail=1 of 20
+one.sh loops=100: pass=20 fail=0 of 20
