@@ -63,8 +63,6 @@ test_matching_brief_spawns_and_prints_the_title() {
   expect_code 0 "$status" "a matching brief should spawn"$'\n'"$out"
   assert_contains "$out" "spawning task buddy-care: Give the buddy a treat" \
     "the spawn did not print the task id and title"
-  assert_contains "$out" "brief intent: Give the buddy a treat" \
-    "the spawn did not print the brief's own intent line"
   pass "a matching brief spawns and prints the task id and title"
 }
 
