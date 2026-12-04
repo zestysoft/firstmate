@@ -2855,13 +2855,19 @@ status_span_has_actionable() {  # <status-file> <start-offset>
 # FM_CREW_STATE_BIN lets tests stub the verdict. A caller that already read
 # that line passes it as [crew-state-line] so the read is not repeated.
 crew_absorb_class() {  # <id> [crew-state-line]
-  local id=$1 line state src
+  local id=$1 line
   [ -n "$id" ] || { printf 'none'; return; }
   if [ "$#" -ge 2 ]; then
     line=$2
   else
     line=$("$FM_CREW_STATE_BIN" "$id" 2>/dev/null) || true
   fi
+  crew_absorb_line_class "$line"
+}
+
+# crew_absorb_class's decision for an fm-crew-state line a caller already read.
+crew_absorb_line_class() {  # <fm-crew-state-line>
+  local line=$1 state src
   case "$line" in state:*) ;; *) printf 'none'; return ;; esac
   state=${line#state: }; state=${state%% *}
   if [ "$state" = paused ]; then printf 'paused'; return; fi
