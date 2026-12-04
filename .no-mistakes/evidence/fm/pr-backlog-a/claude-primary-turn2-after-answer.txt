@@ -1,0 +1,15 @@
+ ▐▛███▛█   Claude Code v2.1.336
+▝▜██████▀  Opus 5.5 · CVP: Defense Access · Claude Ultra
+ ▝▝   ▝▝   /private/tmp/fmtest.PaDaEz/home
+❯ Reply with only the word ack. Do not use any tools.
+⏺ ack
+  ⎿  Stop says: Waiting on you: 2 - Spend on the rental [money]; Choose the start state [design-pick]
+✻ Sautéed for 2s · done 2:24 AM
+❯ Reply with only the word ack2. Do not use any tools.
+⏺ ack2
+  ⎿  Stop says: Waiting on you: 1 - Choose the start state [design-pick]
+✻ Sautéed for 1s · done 2:25 AM
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

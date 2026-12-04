@@ -1,0 +1,108 @@
+$ FM_HOME=<primary> fm-stow-cascade.sh --reach data/captain-shared.md .agents/skills/shared-pref/SKILL.md
+source=data/captain-shared.md
+survives=/private<tmp>/stow/primary/.agents/skills/shared-pref/SKILL.md
+reader=this-home placement=local home=/private<tmp>/stow/primary reachable=yes
+reader=sm-alpha placement=local home=/private<tmp>/stow/sm-alpha reachable=no
+reach=removal
+exit=4
+
+$ FM_HOME=<primary> fm-stow-cascade.sh --reach data/captain-shared.md data/captain-shared.md
+source=data/captain-shared.md
+survives=/private<tmp>/stow/primary/data/captain-shared.md
+reader=this-home placement=local home=/private<tmp>/stow/primary reachable=yes
+reader=sm-alpha placement=local home=/private<tmp>/stow/sm-alpha reachable=yes
+reach=reversible
+exit=0
+
+$ FM_HOME=<primary> fm-stow-cascade.sh --reach data/captain.md .agents/skills/own-pref/SKILL.md
+source=data/captain.md
+survives=/private<tmp>/stow/primary/.agents/skills/own-pref/SKILL.md
+reader=this-home placement=local home=/private<tmp>/stow/primary reachable=yes
+reach=reversible
+exit=0
+
+$ FM_HOME=<primary> fm-stow-cascade.sh --reach data/captain.md <tmp>/stow/sm-alpha/data/captain.md
+source=data/captain.md
+survives=/private<tmp>/stow/sm-alpha/data/captain.md
+reader=this-home placement=local home=/private<tmp>/stow/primary reachable=no
+reach=removal
+exit=4
+
+$ FM_HOME=<primary> fm-stow-cascade.sh --reach data/captain.md ../escape.md
+error: a survivor must not contain . or .. segments: ../escape.md
+exit=2
+
+$ FM_HOME=<primary> fm-stow-cascade.sh --reach data/notes.md data/captain.md
+Enumerate this home's registered secondmates for an internal /stow cascade.
+Usage: fm-stow-cascade.sh [--help]
+       fm-stow-cascade.sh --reach <memory-file> <survivor>...
+
+The internal /stow skill owns curation judgement; this command owns only the
+mechanical inputs a cascade needs: which homes exist, what each home's own
+startup-memory accounting says right now, and how the sweep can reach it.
+
+Enumeration comes from data/secondmates.md, the registry that already refuses
+a duplicate id, a duplicate home, and an overlapping home, so each registered
+secondmate is emitted exactly once and no home is accounted twice. A home's
+budget is that home's alone: this command never sums a fleet total, because
+config/startup-memory-budget is a per-home allowance.
+
+Each home is reported as one blank-line-separated key=value stanza:
+  secondmate=<id>
+  placement=local|remote            (host=<alias> on a remote route)
+  home=<path>
+  budget_report=ok|error|timeout    (report lines follow on ok)
+  transport=agent|direct|deferred|unavailable
+  reason=<one line>                 (whenever a step did not complete)
+
+transport says how the sweep reaches that home:
+  agent     - a live secondmate agent owns the home; steer it with
+              bin/fm-send.sh so it sweeps its own uncaptured session
+              knowledge and replies through its marked return channel.
+  direct    - a local home with no live agent; curate its editable memory
+              files in place.
+  deferred  - a remote home with no live agent. There is deliberately no
+              generic remote write path (bin/fm-remote-file.sh put reaches
+              only the handoff outbox), so that home is accounted read-only
+              and curated by its next cascade once its agent is back.
+  unavailable - the home's own accounting did not complete, so no transport
+              conclusion is safe.
+
+Every step that crosses a host, plus each home's own accounting, runs under
+one hard bound (FM_STOW_CASCADE_TIMEOUT seconds, default 60), so a slow or
+unreachable home reports an exception and the sweep continues instead of
+blocking the primary's own /stow. A local endpoint probe reads this host's
+recorded backend in process, like every other caller of that contract.
+
+A secondmate home never cascades: secondmates do not own secondmates, so this
+command reports the empty cascade there rather than reaching for a registry.
+
+--reach answers, per fact, whether every home that reads a fact in
+<memory-file> (data/captain.md, data/captain-shared.md, or data/learnings.md)
+today can still read that fact after stow moves or drops an entry. Each
+<survivor> is a place the fact will still be afterwards: a relocation's
+destination, the surviving copy a dropped duplicate leaves, or the archive a
+retirement writes. A reader still reads the fact when any survivor is
+reachable from it; one that reaches none loses the fact, which is a deletion
+for that reader. This home reads all three files; in a primary home every
+registered secondmate also reads its inherited copy of
+data/captain-shared.md. A survivor is reachable from a reader when it lies
+inside that reader's home, or, for a secondmate reading the shared file, when
+it is this home's data/captain-shared.md itself, the shared surface every
+inheriting home (local or remote) loads as its copy. A local home that fails
+validation never counts as reaching anything. It prints source=, one
+survives= line per survivor, one
+"reader=<id> placement=<p> home=<path> reachable=yes|no" line per reader, and
+reach=reversible or reach=removal. In a secondmate home
+data/captain-shared.md is primary-owned, so --reach refuses it there.
+
+Exit status: 0 every home reported cleanly (or there were none), or --reach
+found every reader still able to read the fact; 3 at least one home reported
+an exception and every home was still reported; 4 --reach found a reader
+that would lose the fact; 1 the cascade input itself is unusable; 2 invalid
+use.
+exit=2
+
+$ FM_HOME=<secondmate> fm-stow-cascade.sh --reach data/captain-shared.md data/captain-shared.md
+error: data/captain-shared.md is primary-owned in a secondmate home; route its relocation to the primary owner
+exit=1

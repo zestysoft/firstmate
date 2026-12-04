@@ -1,0 +1,39 @@
+$ bin/fm-branch-outcome.sh append --task task-pr --verdict notice --wake pr:1:merged --summary PR 1 merged
+1
+exit=0
+
+$ bin/fm-branch-outcome.sh append --task task-2 --verdict main --summary main must rebase task-2
+2
+exit=0
+
+$ bin/fm-branch-outcome.sh append --task task-3 --verdict captain --summary captain: approve the spend
+3
+exit=0
+
+$ bin/fm-branch-outcome.sh append --task task-4 --verdict bogus --summary x
+usage: fm-branch-outcome.sh append --task <id> --verdict routine|main|captain|notice --summary <text> [--wake <text>] [--silent true|false] | notices | mark-notices --through <seq> | unread | mark-read --through <seq> | unprocessed | mark-processed --through <seq> | present | processed-init [--held-lock] | list [--recent <n>] | lookup --seqs <n,...> | startup-replay | seed-tail
+exit=2
+
+$ bin/fm-branch-outcome.sh present
+{"seq":2,"epoch":1796379950,"task":"task-2","wake":"","verdict":"main","summary":"main must rebase task-2","silent":false,"statusEndpoint":0,"statusIdent":"-","unread":true,"recordedAgo":"0m"}
+{"seq":3,"epoch":1796379950,"task":"task-3","wake":"","verdict":"captain","summary":"captain: approve the spend","silent":false,"statusEndpoint":0,"statusIdent":"-","unread":true,"recordedAgo":"0m"}
+exit=0
+
+$ bin/fm-branch-outcome.sh mark-read --through 3
+exit=0
+
+$ bin/fm-branch-outcome.sh unprocessed
+{"seq":2,"epoch":1796379950,"task":"task-2","wake":"","verdict":"main","summary":"main must rebase task-2","silent":false,"statusEndpoint":0,"statusIdent":"-","recordedAgo":"0m"}
+{"seq":3,"epoch":1796379950,"task":"task-3","wake":"","verdict":"captain","summary":"captain: approve the spend","silent":false,"statusEndpoint":0,"statusIdent":"-","recordedAgo":"0m"}
+exit=0
+
+$ bin/fm-branch-outcome.sh mark-processed --through 1
+error: refusing processed advancement because seq 1 is not an unprocessed captain outcome or main outcome
+exit=1
+
+$ bin/fm-branch-outcome.sh mark-processed --through 3
+exit=0
+
+$ bin/fm-branch-outcome.sh unprocessed
+exit=0
+
