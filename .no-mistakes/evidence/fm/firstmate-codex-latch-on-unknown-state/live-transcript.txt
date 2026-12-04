@@ -1,0 +1,44 @@
+== real pane (tmux -L fm-lab capture-pane fm:fm-codexlive) ==
+  Folder access
+  /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.WekkNg/wt-codexlive
+  Note: You’re in a subdirectory of a Git project. Trusting will apply to the repository root:
+  /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.WekkNg/projects/demo
+  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings can run code automatically, even without a
+  model request. Continue only if you trust these files. Your trust decision will be saved.
+› 1. Trust and continue
+  2. Back to Agent Command Center
+  enter continue · esc back · ⌃c quit
+
+head of fm/codexlive: 657179b128fdc6add5b8d388cc86597b98bdd2b2
+
+### S1 switch OFF (default)
+$ bin/fm-crew-state.sh codexlive   # no config/done-head-latch
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified)
+meta latch: (none)
+
+### S2 switch ON, dirty worktree (worker resumed editing)
+$ bin/fm-crew-state.sh codexlive   # dirty tree
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified) · work resumed after done
+meta latch: (none)
+
+### S3 switch ON, newer status line after done:
+$ bin/fm-crew-state.sh codexlive   # newer line
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified) · work resumed after done
+meta latch: (none)
+
+### S4 switch ON, clean tree, done: last line
+$ bin/fm-crew-state.sh codexlive   # clean + done last
+state: done · source: status-log · ready in branch fm/codexlive · harness state unavailable (unknown codex-unverified)
+meta latch: local_done_head=657179b128fdc6add5b8d388cc86597b98bdd2b2
+
+### S5 resumed AFTER latch: dirty again
+$ bin/fm-crew-state.sh codexlive   # dirty after latch
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified) · work resumed after done
+meta latch: local_done_head=657179b128fdc6add5b8d388cc86597b98bdd2b2
+
+### S6 switch ON, unproven head (branch only in a separate clone)
+$ bin/fm-crew-state.sh codexunproven   # unproven
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified) · done claim refused: named head 0efa9089c51785e57be266f624d31732549ccdb4 is unreachable outside the worker copy
+meta latch: (none)
+
+lab torn down

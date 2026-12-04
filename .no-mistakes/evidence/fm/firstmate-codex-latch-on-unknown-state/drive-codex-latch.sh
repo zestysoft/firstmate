@@ -1,66 +1,44 @@
 #!/usr/bin/env bash
 # Live driver: real bin/fm-crew-state.sh against a disposable lab FM_HOME and a
-# real private tmux server hosting the worker window.
+# real private tmux server whose fleet window runs the real `codex` CLI.
 set -u
-REPO="$1"
+ROOT=$1
 LAB=$(mktemp -d "${TMPDIR:-/tmp}/fm-lab.XXXXXX")
-"$REPO/bin/fm-lab-home.sh" create "$LAB" >/dev/null
-TD=$("$REPO/bin/fm-lab-home.sh" tmux-dir "$LAB")
-SOCK="$TD/tmux-$(id -u)/fm-lab"; mkdir -p -m 700 "$TD/tmux-$(id -u)"
-cleanup() { [ -S "$SOCK" ] && tmux -S "$SOCK" kill-server 2>/dev/null; "$REPO/bin/fm-lab-home.sh" teardown "$LAB" >/dev/null 2>&1; rm -rf "$LAB"; }
-trap cleanup EXIT
-tmux -S "$SOCK" new-session -d -s fm -n placeholder
-export TMUX="$SOCK,$(tmux -S "$SOCK" display -p '#{pid}'),0"
+"$ROOT/bin/fm-lab-home.sh" create "$LAB" >/dev/null
+SOCKDIR=$("$ROOT/bin/fm-lab-home.sh" tmux-dir "$LAB")
+export TMUX_TMPDIR="$SOCKDIR"
+unset NO_MISTAKES_GATE FM_GATE_REFUSE_BYPASS FM_ROOT_OVERRIDE FM_STATE_OVERRIDE FM_DATA_OVERRIDE FM_CONFIG_OVERRIDE FM_PROJECTS_OVERRIDE
 export FM_HOME="$LAB"
-unset FM_STATE_OVERRIDE FM_CONFIG_OVERRIDE FM_ROOT_OVERRIDE FM_DATA_OVERRIDE FM_PROJECTS_OVERRIDE NO_MISTAKES_GATE FM_GATE_REFUSE_BYPASS
-
-mk_worker() { # id harness status-line [project-override]
-  local id=$1 h=$2 line=$3 wt="$LAB/wt-$1" proj
-  git init -q -b "fm/$id" "$wt"; git -C "$wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
-  git -C "$wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'finished fix'
-  proj="${4:-$wt}"
-  tmux -S "$SOCK" new-window -d -t "fm:" -n "fm-$id" "sh -c 'echo codex-like worker $id; sleep 600'"
-  printf '%s\n' "window=fm:fm-$id" "worktree=$wt" "project=$proj" kind=ship mode=local-only "harness=$h" > "$LAB/state/$id.meta"
-  printf '%s\n' "$line" > "$LAB/state/$id.status"
-}
-show() { # title id
-  echo "=== $1 ==="
-  echo "\$ FM_HOME=\$LAB bin/fm-crew-state.sh $2   (config/done-head-latch: $([ -e "$LAB/config/done-head-latch" ] && echo present || echo absent))"
-  echo "status: $(cat "$LAB/state/$2.status")"
-  "$REPO/bin/fm-crew-state.sh" "$2"; echo "exit=$?"
-  echo "worktree HEAD: $(git -C "$LAB/wt-$2" rev-parse HEAD)"
-  echo "meta local_done_head: $(grep '^local_done_head=' "$LAB/state/$2.meta" || echo '<none>')"
-  echo
-}
-
-echo "##### S1: flag OFF (default) - Codex local-only ship done"
-mk_worker offdone codex 'done: ready in branch fm/offdone'
-show "flag off, codex done" offdone
-
+ID=codexlive
+PROJ="$LAB/projects/demo"; WT="$LAB/wt-$ID"
+git init -q -b main "$PROJ"; git -C "$PROJ" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git -C "$PROJ" worktree add -q -b "fm/$ID" "$WT"
+git -C "$WT" -c user.email=t@t -c user.name=t commit -q --allow-empty -m 'finished fix'
+SHA=$(git -C "$WT" rev-parse HEAD)
+tmux -L fm-lab new-session -d -s fm -n "fm-$ID" -c "$WT" -x 160 -y 40 codex
+SOCK="$SOCKDIR/tmux-$(id -u)/fm-lab"
+export TMUX="$SOCK,$(tmux -L fm-lab display-message -p '#{pid}'),0"
+printf 'window=fm:fm-%s\nworktree=%s\nproject=%s\nkind=ship\nmode=local-only\nharness=codex\n' "$ID" "$WT" "$PROJ" > "$LAB/state/$ID.meta"
+printf 'working: implementing\ndone: ready in branch fm/%s\n' "$ID" > "$LAB/state/$ID.status"
+sleep 4
+cs() { echo "\$ bin/fm-crew-state.sh $ID   # $1"; "$ROOT/bin/fm-crew-state.sh" "$ID"; echo "meta latch: $(grep '^local_done_head=' "$LAB/state/$ID.meta" || echo '(none)')"; echo; }
+echo "== real pane (tmux -L fm-lab capture-pane fm:fm-$ID) =="; tmux -L fm-lab capture-pane -p -t "fm:fm-$ID" | grep -v '^\s*$' | head -15; echo
+echo "head of fm/$ID: $SHA"; echo
+echo "### S1 switch OFF (default)"; cs "no config/done-head-latch"
 touch "$LAB/config/done-head-latch"
-echo "##### S2: flag ON - Codex proven ship done"
-mk_worker ondone codex 'done: ready in branch fm/ondone'
-show "flag on, codex proven done" ondone
-echo "--- re-read (idempotent) ---"
-"$REPO/bin/fm-crew-state.sh" ondone | head -3; grep -c '^local_done_head=' "$LAB/state/ondone.meta"
-echo
-
-echo "##### S3: flag ON - Codex working line"
-mk_worker onwork codex 'working: still implementing'
-show "flag on, codex working" onwork
-
-echo "##### S4: flag ON - Codex done whose named head the project never received"
-git init -q -b main "$LAB/proj"; git -C "$LAB/proj" -c user.name=t -c user.email=t@t commit -q --allow-empty -m p
-mk_worker onunproven codex 'done: ready in branch fm/onunproven' "$LAB/proj"
-show "flag on, codex unproven done" onunproven
-
-echo "##### S5: flag ON - Codex done but worker window gone"
-mk_worker ongone codex 'done: ready in branch fm/ongone'
-tmux -S "$SOCK" kill-window -t fm:fm-ongone
-show "flag on, codex window gone" ongone
-
-echo "##### S6: flag ON - other harnesses (kimi, claude) with done line"
-mk_worker onkimi kimi 'done: ready in branch fm/onkimi'
-show "flag on, kimi done" onkimi
-mk_worker onclaude claude 'done: ready in branch fm/onclaude'
-show "flag on, claude done" onclaude
+echo "### S2 switch ON, dirty worktree (worker resumed editing)"; echo wip > "$WT/new-file.txt"; cs "dirty tree"
+echo "### S3 switch ON, newer status line after done:"; rm -f "$WT/new-file.txt"; printf 'picking review notes back up\n' >> "$LAB/state/$ID.status"; cs "newer line"
+echo "### S4 switch ON, clean tree, done: last line"; printf 'done: ready in branch fm/%s\n' "$ID" >> "$LAB/state/$ID.status"; cs "clean + done last"
+echo "### S5 resumed AFTER latch: dirty again"; echo wip2 > "$WT/x.txt"; cs "dirty after latch"
+rm -f "$WT/x.txt"
+echo "### S6 switch ON, unproven head (branch only in a separate clone)"
+ID2=codexunproven; WT2="$LAB/wt-$ID2"; P2="$LAB/projects/other"
+git init -q -b main "$P2"; git -C "$P2" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git init -q -b "fm/$ID2" "$WT2"; git -C "$WT2" -c user.email=t@t -c user.name=t commit -q --allow-empty -m only-here
+tmux -L fm-lab new-window -d -t "fm:" -n "fm-$ID2" -c "$WT2" sh
+printf 'window=fm:fm-%s\nworktree=%s\nproject=%s\nkind=ship\nmode=local-only\nharness=codex\n' "$ID2" "$WT2" "$P2" > "$LAB/state/$ID2.meta"
+printf 'done: ready in branch fm/%s\n' "$ID2" > "$LAB/state/$ID2.status"
+ID_SAVE=$ID; ID=$ID2; cs "unproven"; ID=$ID_SAVE
+tmux -L fm-lab kill-server
+sleep 1
+"$ROOT/bin/fm-lab-home.sh" teardown "$LAB" && rm -rf "$LAB" && echo "lab torn down"
