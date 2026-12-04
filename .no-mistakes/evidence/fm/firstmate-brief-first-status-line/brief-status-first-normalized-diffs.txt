@@ -1,0 +1,36 @@
+=== ship: flag absent (branch) vs base 21f7efdd, normalized
+32c32
+<    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/ID.status' && { [ ! -e 'H/config/fleet-ledger' ] || 'R/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/ID.status' >/dev/null 2>&1 || true; }`
+---
+>    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/ID.status' && { [ ! -e 'H/config/fleet-ledger' ] || '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.QfAaFM/basesrc/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/ID.status' >/dev/null 2>&1 || true; }`
+95c95
+< A correction edits only the wrong text: do not run `R/bin/fm-ensure-agents-md.sh`, create either file, or add sections, headings, or pointers alongside it.
+---
+> A correction edits only the wrong text: do not run `/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.QfAaFM/basesrc/bin/fm-ensure-agents-md.sh`, create either file, or add sections, headings, or pointers alongside it.
+=== ship: flag present vs absent, normalized
+1a2
+> Once the Setup isolation check passes, your first action is to append a `working:` status line with the rule 4 command under Rules, then run the numbered Setup steps and begin the first unit of work in the same turn; ending this opening turn with no work product is a stall, not a finish.
+22c23
+< 1. First action: create your branch: `git checkout -b fm/ID --`
+---
+> 1. Create your branch: `git checkout -b fm/ID --`
+=== ship: flag as directory vs file
+IDENTICAL
+--- 'first action' mentions: on=1 off=1
+=== scout: flag absent (branch) vs base 21f7efdd, normalized
+26c26
+<    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/ID.status' && { [ ! -e 'H/config/fleet-ledger' ] || 'R/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/ID.status' >/dev/null 2>&1 || true; }`
+---
+>    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/ID.status' && { [ ! -e 'H/config/fleet-ledger' ] || '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.QfAaFM/basesrc/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/ID.status' >/dev/null 2>&1 || true; }`
+85,86c85,86
+< Before reporting done, read and follow `R/.agents/skills/captain-hold-lifecycle/SKILL.md` and pass its shared completion gate for the report and any visual review.
+< Only when the reviewed inventory is empty, run `FM_HOME='H' bash 'R/bin/fm-captain-hold.sh' complete 'ID' --none`.
+---
+> Before reporting done, read and follow `/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.QfAaFM/basesrc/.agents/skills/captain-hold-lifecycle/SKILL.md` and pass its shared completion gate for the report and any visual review.
+> Only when the reviewed inventory is empty, run `FM_HOME='H' bash '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.QfAaFM/basesrc/bin/fm-captain-hold.sh' complete 'ID' --none`.
+=== scout: flag present vs absent, normalized
+1a2
+> Your first action is to append a `working:` status line with the rule 4 command under Rules, then begin the first unit of work in the same turn; ending this opening turn with no work product is a stall, not a finish.
+=== scout: flag as directory vs file
+IDENTICAL
+--- 'first action' mentions: on=1 off=0

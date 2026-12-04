@@ -24,7 +24,7 @@ The report is the only thing that survives, so anything worth keeping must be in
 2. Stay inside this worktree; outside it, write only the report and status file below, except for the task's empty-inventory attestation through `fm-captain-hold.sh complete --none`, exactly as specified under Definition of done.
 3. Use gh-axi for GitHub operations and chrome-devtools-axi for browser operations.
 4. Report status by appending one line:
-   `echo "{state} [at=<epoch>]: {one short line}" >> '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.hv1LJv/state/on-scout.status' && { [ ! -e '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.hv1LJv/config/fleet-ledger' ] || '{run-worktree}/bin/fm-fleet-ledger.sh' appended '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.hv1LJv/config' '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.hv1LJv/state/on-scout.status' >/dev/null 2>&1 || true; }`
+   `echo "{state} [at=<epoch>]: {one short line}" >> '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.yMOfFm/on/state/on-scout.status' && { [ ! -e '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.yMOfFm/on/config/fleet-ledger' ] || '{run-worktree}/bin/fm-fleet-ledger.sh' appended '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.yMOfFm/on/config' '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.yMOfFm/on/state/on-scout.status' >/dev/null 2>&1 || true; }`
    States: working, needs-decision, blocked, paused, done, failed.
    Substitute `<epoch>` with the current Unix time in seconds - run `date +%s` and write the number it printed; a stamp that is not plain digits records no time at all.
    Each append wakes firstmate, so report sparingly: only phase changes a supervisor
@@ -74,17 +74,17 @@ The report is the only thing that survives, so anything worth keeping must be in
    Pass this rule to every sub-agent you launch.
 
 # Firstmate instruction inbox
-Firstmate steers you through durable message files in '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.hv1LJv/state/on-scout.inbox'.
-When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.hv1LJv/state/on-scout.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.hv1LJv/state/on-scout.inbox'/NNN.msg '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.hv1LJv/state/on-scout.inbox'/handled/`.
+Firstmate steers you through durable message files in '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.yMOfFm/on/state/on-scout.inbox'.
+When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.yMOfFm/on/state/on-scout.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.yMOfFm/on/state/on-scout.inbox'/NNN.msg '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.yMOfFm/on/state/on-scout.inbox'/handled/`.
 Prefer the format-aware `fm_task_inbox_body` reader from `bin/fm-task-inbox-lib.sh` when it is available. If you read manually, a header line `body-terminator=1` means the writer added exactly one synthetic final newline to terminate the record file; that marked newline is not part of the logical message body, so remove only it and preserve any intentional trailing newlines. Legacy records without that marker may end without a newline; read them through the file end.
 The move IS the acknowledgement: without it firstmate rings again and eventually treats you as stuck. An empty or absent inbox needs no action.
 
 # Definition of done
-Write your findings to `/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.hv1LJv/data/on-scout/report.md`.
+Write your findings to `/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.yMOfFm/on/data/on-scout/report.md`.
 The report must stand alone: what you did, what you found, the evidence (commands run, output, file:line references), and what you recommend.
 Lavish is unavailable (lavish-axi is missing or below its supported version floor), so deliver your findings as a text report without Lavish, even for a visual deliverable.
 Before reporting done, read and follow `{run-worktree}/.agents/skills/captain-hold-lifecycle/SKILL.md` and pass its shared completion gate for the report and any visual review.
-Only when the reviewed inventory is empty, run `FM_HOME='/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.hv1LJv' bash '{run-worktree}/bin/fm-captain-hold.sh' complete 'on-scout' --none`.
+Only when the reviewed inventory is empty, run `FM_HOME='/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.yMOfFm/on' bash '{run-worktree}/bin/fm-captain-hold.sh' complete 'on-scout' --none`.
 This exception permits only that command, not direct metadata edits, another task, or any backlog write.
 If any captain call remains, ask firstmate to register the inventory and attest completion before you report done.
 If the command refuses, report the refusal to firstmate and stop rather than bypassing the completion gate.

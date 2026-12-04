@@ -1,45 +1,162 @@
-=== ship-x: flag OFF vs base commit (normalized diff) ===
+=== ship: flag absent (this branch) vs base commit 21f7efdd
+22c22
+< 1. First action: create your branch: `git checkout -b fm/off-ship --`
+---
+> 1. First action: create your branch: `git checkout -b fm/base-ship --`
+27c27
+< 2. Keep project edits inside this worktree; keep proof and scratch output outside it, under `H/data/off-ship/` or a temporary directory.
+---
+> 2. Keep project edits inside this worktree; keep proof and scratch output outside it, under `H/data/base-ship/` or a temporary directory.
 32c32
-<    `echo "{state} [at=<epoch>]: {one short line}" >> '<HOME>/state/ship-x.status' && { [ ! -e '<HOME>/config/fleet-ledger' ] || '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-brieftest.LCZL9O/base/bin/fm-fleet-ledger.sh' appended '<HOME>/config' '<HOME>/state/ship-x.status' >/dev/null 2>&1 || true; }`
+<    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/off-ship.status' && { [ ! -e 'H/config/fleet-ledger' ] || 'R/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/off-ship.status' >/dev/null 2>&1 || true; }`
 ---
->    `echo "{state} [at=<epoch>]: {one short line}" >> '<HOME>/state/ship-x.status' && { [ ! -e '<HOME>/config/fleet-ledger' ] || '<ROOT>/bin/fm-fleet-ledger.sh' appended '<HOME>/config' '<HOME>/state/ship-x.status' >/dev/null 2>&1 || true; }`
+>    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/base-ship.status' && { [ ! -e 'H/config/fleet-ledger' ] || '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.QfAaFM/basesrc/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/base-ship.status' >/dev/null 2>&1 || true; }`
+56,57c56,57
+<    For a no-mistakes ask-user gate specifically, escalate all ask-user findings as one event plus one snapshot file, using that same shape even when the gate holds only a single ask-user finding: write only the ask-user findings, verbatim and unparaphrased (id, severity, file, line, description, authority), to `H/data/off-ship/nm-<run>-findings.txt`, then report the gate with
+<    `needs-decision [at=<epoch>] [key=nm-<run>-<step>]: ask-user findings=<id1>,<id2>,... file=H/data/off-ship/nm-<run>-findings.txt`
+---
+>    For a no-mistakes ask-user gate specifically, escalate all ask-user findings as one event plus one snapshot file, using that same shape even when the gate holds only a single ask-user finding: write only the ask-user findings, verbatim and unparaphrased (id, severity, file, line, description, authority), to `H/data/base-ship/nm-<run>-findings.txt`, then report the gate with
+>    `needs-decision [at=<epoch>] [key=nm-<run>-<step>]: ask-user findings=<id1>,<id2>,... file=H/data/base-ship/nm-<run>-findings.txt`
+88,89c88,89
+< Firstmate steers you through durable message files in 'H/state/off-ship.inbox'.
+< When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find 'H/state/off-ship.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv 'H/state/off-ship.inbox'/NNN.msg 'H/state/off-ship.inbox'/handled/`.
+---
+> Firstmate steers you through durable message files in 'H/state/base-ship.inbox'.
+> When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find 'H/state/base-ship.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv 'H/state/base-ship.inbox'/NNN.msg 'H/state/base-ship.inbox'/handled/`.
 95c95
-< A correction edits only the wrong text: do not run `/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-brieftest.LCZL9O/base/bin/fm-ensure-agents-md.sh`, create either file, or add sections, headings, or pointers alongside it.
+< A correction edits only the wrong text: do not run `R/bin/fm-ensure-agents-md.sh`, create either file, or add sections, headings, or pointers alongside it.
 ---
-> A correction edits only the wrong text: do not run `<ROOT>/bin/fm-ensure-agents-md.sh`, create either file, or add sections, headings, or pointers alongside it.
-=== ship-x: flag ON vs flag OFF ===
+> A correction edits only the wrong text: do not run `/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.QfAaFM/basesrc/bin/fm-ensure-agents-md.sh`, create either file, or add sections, headings, or pointers alongside it.
+99c99
+< Ship branch: fm/off-ship
+---
+> Ship branch: fm/base-ship
+=== ship: flag present (config/brief-status-first) vs absent
 1a2
 > Once the Setup isolation check passes, your first action is to append a `working:` status line with the rule 4 command under Rules, then run the numbered Setup steps and begin the first unit of work in the same turn; ending this opening turn with no work product is a stall, not a finish.
 22c23
-< 1. First action: create your branch: `git checkout -b fm/ship-x --`
+< 1. First action: create your branch: `git checkout -b fm/off-ship --`
 ---
-> 1. Create your branch: `git checkout -b fm/ship-x --`
-=== ship-x: ON head -3 ===
-You are a crewmate: an autonomous worker agent managed by firstmate. Work on your own; do not wait for a human.
-Once the Setup isolation check passes, your first action is to append a `working:` status line with the rule 4 command under Rules, then run the numbered Setup steps and begin the first unit of work in the same turn; ending this opening turn with no work product is a stall, not a finish.
-
-'first action' count ON: 1  OFF: 1
-32:4. Report status by appending one line:
-=== scout-x: flag OFF vs base commit (normalized diff) ===
+> 1. Create your branch: `git checkout -b fm/on-ship --`
+27c28
+< 2. Keep project edits inside this worktree; keep proof and scratch output outside it, under `H/data/off-ship/` or a temporary directory.
+---
+> 2. Keep project edits inside this worktree; keep proof and scratch output outside it, under `H/data/on-ship/` or a temporary directory.
+32c33
+<    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/off-ship.status' && { [ ! -e 'H/config/fleet-ledger' ] || 'R/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/off-ship.status' >/dev/null 2>&1 || true; }`
+---
+>    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/on-ship.status' && { [ ! -e 'H/config/fleet-ledger' ] || 'R/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/on-ship.status' >/dev/null 2>&1 || true; }`
+56,57c57,58
+<    For a no-mistakes ask-user gate specifically, escalate all ask-user findings as one event plus one snapshot file, using that same shape even when the gate holds only a single ask-user finding: write only the ask-user findings, verbatim and unparaphrased (id, severity, file, line, description, authority), to `H/data/off-ship/nm-<run>-findings.txt`, then report the gate with
+<    `needs-decision [at=<epoch>] [key=nm-<run>-<step>]: ask-user findings=<id1>,<id2>,... file=H/data/off-ship/nm-<run>-findings.txt`
+---
+>    For a no-mistakes ask-user gate specifically, escalate all ask-user findings as one event plus one snapshot file, using that same shape even when the gate holds only a single ask-user finding: write only the ask-user findings, verbatim and unparaphrased (id, severity, file, line, description, authority), to `H/data/on-ship/nm-<run>-findings.txt`, then report the gate with
+>    `needs-decision [at=<epoch>] [key=nm-<run>-<step>]: ask-user findings=<id1>,<id2>,... file=H/data/on-ship/nm-<run>-findings.txt`
+88,89c89,90
+< Firstmate steers you through durable message files in 'H/state/off-ship.inbox'.
+< When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find 'H/state/off-ship.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv 'H/state/off-ship.inbox'/NNN.msg 'H/state/off-ship.inbox'/handled/`.
+---
+> Firstmate steers you through durable message files in 'H/state/on-ship.inbox'.
+> When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find 'H/state/on-ship.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv 'H/state/on-ship.inbox'/NNN.msg 'H/state/on-ship.inbox'/handled/`.
+99c100
+< Ship branch: fm/off-ship
+---
+> Ship branch: fm/on-ship
+--- 'first action' mentions: on=1 off=1
+--- rule 4 present: 32:4. Report status by appending one line:
+=== ship: flag as directory vs flag as file
+23c23
+< 1. Create your branch: `git checkout -b fm/on-ship --`
+---
+> 1. Create your branch: `git checkout -b fm/dir-ship --`
+28c28
+< 2. Keep project edits inside this worktree; keep proof and scratch output outside it, under `H/data/on-ship/` or a temporary directory.
+---
+> 2. Keep project edits inside this worktree; keep proof and scratch output outside it, under `H/data/dir-ship/` or a temporary directory.
+33c33
+<    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/on-ship.status' && { [ ! -e 'H/config/fleet-ledger' ] || 'R/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/on-ship.status' >/dev/null 2>&1 || true; }`
+---
+>    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/dir-ship.status' && { [ ! -e 'H/config/fleet-ledger' ] || 'R/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/dir-ship.status' >/dev/null 2>&1 || true; }`
+57,58c57,58
+<    For a no-mistakes ask-user gate specifically, escalate all ask-user findings as one event plus one snapshot file, using that same shape even when the gate holds only a single ask-user finding: write only the ask-user findings, verbatim and unparaphrased (id, severity, file, line, description, authority), to `H/data/on-ship/nm-<run>-findings.txt`, then report the gate with
+<    `needs-decision [at=<epoch>] [key=nm-<run>-<step>]: ask-user findings=<id1>,<id2>,... file=H/data/on-ship/nm-<run>-findings.txt`
+---
+>    For a no-mistakes ask-user gate specifically, escalate all ask-user findings as one event plus one snapshot file, using that same shape even when the gate holds only a single ask-user finding: write only the ask-user findings, verbatim and unparaphrased (id, severity, file, line, description, authority), to `H/data/dir-ship/nm-<run>-findings.txt`, then report the gate with
+>    `needs-decision [at=<epoch>] [key=nm-<run>-<step>]: ask-user findings=<id1>,<id2>,... file=H/data/dir-ship/nm-<run>-findings.txt`
+89,90c89,90
+< Firstmate steers you through durable message files in 'H/state/on-ship.inbox'.
+< When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find 'H/state/on-ship.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv 'H/state/on-ship.inbox'/NNN.msg 'H/state/on-ship.inbox'/handled/`.
+---
+> Firstmate steers you through durable message files in 'H/state/dir-ship.inbox'.
+> When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find 'H/state/dir-ship.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv 'H/state/dir-ship.inbox'/NNN.msg 'H/state/dir-ship.inbox'/handled/`.
+100c100
+< Ship branch: fm/on-ship
+---
+> Ship branch: fm/dir-ship
+=== scout: flag absent (this branch) vs base commit 21f7efdd
 26c26
-<    `echo "{state} [at=<epoch>]: {one short line}" >> '<HOME>/state/scout-x.status' && { [ ! -e '<HOME>/config/fleet-ledger' ] || '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-brieftest.LCZL9O/base/bin/fm-fleet-ledger.sh' appended '<HOME>/config' '<HOME>/state/scout-x.status' >/dev/null 2>&1 || true; }`
+<    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/off-scout.status' && { [ ! -e 'H/config/fleet-ledger' ] || 'R/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/off-scout.status' >/dev/null 2>&1 || true; }`
 ---
->    `echo "{state} [at=<epoch>]: {one short line}" >> '<HOME>/state/scout-x.status' && { [ ! -e '<HOME>/config/fleet-ledger' ] || '<ROOT>/bin/fm-fleet-ledger.sh' appended '<HOME>/config' '<HOME>/state/scout-x.status' >/dev/null 2>&1 || true; }`
+>    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/base-scout.status' && { [ ! -e 'H/config/fleet-ledger' ] || '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.QfAaFM/basesrc/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/base-scout.status' >/dev/null 2>&1 || true; }`
+76,77c76,77
+< Firstmate steers you through durable message files in 'H/state/off-scout.inbox'.
+< When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find 'H/state/off-scout.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv 'H/state/off-scout.inbox'/NNN.msg 'H/state/off-scout.inbox'/handled/`.
+---
+> Firstmate steers you through durable message files in 'H/state/base-scout.inbox'.
+> When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find 'H/state/base-scout.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv 'H/state/base-scout.inbox'/NNN.msg 'H/state/base-scout.inbox'/handled/`.
+82c82
+< Write your findings to `H/data/off-scout/report.md`.
+---
+> Write your findings to `H/data/base-scout/report.md`.
 85,86c85,86
-< Before reporting done, read and follow `/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-brieftest.LCZL9O/base/.agents/skills/captain-hold-lifecycle/SKILL.md` and pass its shared completion gate for the report and any visual review.
-< Only when the reviewed inventory is empty, run `FM_HOME='<HOME>' bash '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-brieftest.LCZL9O/base/bin/fm-captain-hold.sh' complete 'scout-x' --none`.
+< Before reporting done, read and follow `R/.agents/skills/captain-hold-lifecycle/SKILL.md` and pass its shared completion gate for the report and any visual review.
+< Only when the reviewed inventory is empty, run `FM_HOME='H' bash 'R/bin/fm-captain-hold.sh' complete 'off-scout' --none`.
 ---
-> Before reporting done, read and follow `<ROOT>/.agents/skills/captain-hold-lifecycle/SKILL.md` and pass its shared completion gate for the report and any visual review.
-> Only when the reviewed inventory is empty, run `FM_HOME='<HOME>' bash '<ROOT>/bin/fm-captain-hold.sh' complete 'scout-x' --none`.
-=== scout-x: flag ON vs flag OFF ===
+> Before reporting done, read and follow `/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.QfAaFM/basesrc/.agents/skills/captain-hold-lifecycle/SKILL.md` and pass its shared completion gate for the report and any visual review.
+> Only when the reviewed inventory is empty, run `FM_HOME='H' bash '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.QfAaFM/basesrc/bin/fm-captain-hold.sh' complete 'base-scout' --none`.
+=== scout: flag present (config/brief-status-first) vs absent
 1a2
 > Your first action is to append a `working:` status line with the rule 4 command under Rules, then begin the first unit of work in the same turn; ending this opening turn with no work product is a stall, not a finish.
-=== scout-x: ON head -3 ===
-You are a crewmate: an autonomous worker agent managed by firstmate. Work on your own; do not wait for a human.
-Your first action is to append a `working:` status line with the rule 4 command under Rules, then begin the first unit of work in the same turn; ending this opening turn with no work product is a stall, not a finish.
-
-'first action' count ON: 1  OFF: 0
-26:4. Report status by appending one line:
-=== secondmate charter with flag ON: 'stall, not a finish' hits: 0
-You are a persistent second mate managed by the main firstmate. Work on your own; do not wait for a human.
-
+26c27
+<    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/off-scout.status' && { [ ! -e 'H/config/fleet-ledger' ] || 'R/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/off-scout.status' >/dev/null 2>&1 || true; }`
+---
+>    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/on-scout.status' && { [ ! -e 'H/config/fleet-ledger' ] || 'R/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/on-scout.status' >/dev/null 2>&1 || true; }`
+76,77c77,78
+< Firstmate steers you through durable message files in 'H/state/off-scout.inbox'.
+< When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find 'H/state/off-scout.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv 'H/state/off-scout.inbox'/NNN.msg 'H/state/off-scout.inbox'/handled/`.
+---
+> Firstmate steers you through durable message files in 'H/state/on-scout.inbox'.
+> When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find 'H/state/on-scout.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv 'H/state/on-scout.inbox'/NNN.msg 'H/state/on-scout.inbox'/handled/`.
+82c83
+< Write your findings to `H/data/off-scout/report.md`.
+---
+> Write your findings to `H/data/on-scout/report.md`.
+86c87
+< Only when the reviewed inventory is empty, run `FM_HOME='H' bash 'R/bin/fm-captain-hold.sh' complete 'off-scout' --none`.
+---
+> Only when the reviewed inventory is empty, run `FM_HOME='H' bash 'R/bin/fm-captain-hold.sh' complete 'on-scout' --none`.
+--- 'first action' mentions: on=1 off=0
+--- rule 4 present: 26:4. Report status by appending one line:
+=== scout: flag as directory vs flag as file
+27c27
+<    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/on-scout.status' && { [ ! -e 'H/config/fleet-ledger' ] || 'R/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/on-scout.status' >/dev/null 2>&1 || true; }`
+---
+>    `echo "{state} [at=<epoch>]: {one short line}" >> 'H/state/dir-scout.status' && { [ ! -e 'H/config/fleet-ledger' ] || 'R/bin/fm-fleet-ledger.sh' appended 'H/config' 'H/state/dir-scout.status' >/dev/null 2>&1 || true; }`
+77,78c77,78
+< Firstmate steers you through durable message files in 'H/state/on-scout.inbox'.
+< When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find 'H/state/on-scout.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv 'H/state/on-scout.inbox'/NNN.msg 'H/state/on-scout.inbox'/handled/`.
+---
+> Firstmate steers you through durable message files in 'H/state/dir-scout.inbox'.
+> When a terminal message says an instruction is waiting there - and at any natural checkpoint when you are unsure - list them with `find 'H/state/dir-scout.inbox' -maxdepth 1 -name '*.msg' 2>/dev/null | sort -V`, read the complete contents of each record (including its final line even when it is not newline-terminated) and act on each message in numeric order, then acknowledge each handled message by moving it: `mv 'H/state/dir-scout.inbox'/NNN.msg 'H/state/dir-scout.inbox'/handled/`.
+83c83
+< Write your findings to `H/data/on-scout/report.md`.
+---
+> Write your findings to `H/data/dir-scout/report.md`.
+87c87
+< Only when the reviewed inventory is empty, run `FM_HOME='H' bash 'R/bin/fm-captain-hold.sh' complete 'on-scout' --none`.
+---
+> Only when the reviewed inventory is empty, run `FM_HOME='H' bash 'R/bin/fm-captain-hold.sh' complete 'dir-scout' --none`.
+=== secondmate charter with flag present vs absent
+IDENTICAL (charter unaffected)
+brief.md
+T=/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.QfAaFM
