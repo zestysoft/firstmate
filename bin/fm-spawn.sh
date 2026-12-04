@@ -15,7 +15,8 @@
 #   Every spawn also checks the task id its brief reports to (the `{state}`
 #   status-append line fm-brief.sh always writes) and REFUSES a brief copied from
 #   another task, launching nothing; it then prints `spawning task <id>: <title>`
-#   from the backlog row, or the brief's first intent line when none applies.
+#   from the backlog row, or the brief's first intent line when none applies,
+#   followed by `brief intent: <line>` from the brief actually delivered.
 #   The project's forge IS read from data/projects.md, because it is the
 #   captain's confirmed project fact rather than a per-task choice: a spawn
 #   refuses a brief whose `forge=` disagrees with the registered binding in
