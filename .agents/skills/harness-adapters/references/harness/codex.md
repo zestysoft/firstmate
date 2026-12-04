@@ -26,8 +26,9 @@ The decision persists for the repository in the launch's `CODEX_HOME`, so later 
 ## Launch pickup
 
 The brief rides the launch command as codex's positional prompt, so nothing in the launch confirms codex consumed it.
-A worker can come up at its idle `Ask Codex to do anything` composer with the prompt never taken: no transcript, no status line, and a pane that still looks alive.
+A worker can come up at its idle composer (whatever placeholder codex rotates in, such as `Ask Codex to do anything`) with the prompt never taken: no transcript, no status line, and a pane that still looks alive.
 `bin/fm-spawn.sh`'s codex pickup gate (its comment above `codex_wait_for_pickup` owns the evidence rules) types the brief pointer once into a pane it proves idle and refuses the spawn if that also fails.
+It counts a pane as idle only when the composer classifier reads it `empty`, the `>_ OpenAI Codex` banner is on screen, and the bottom-most agent-glyph row is codex's `›`, so the placeholder wording never matters and a shell prompt left after codex exits is never typed into.
 Anything it cannot prove, such as a startup dialog or a blank capture, is left untouched, and `FM_CODEX_PICKUP_POLLS=0` turns the gate off.
 Its portable regression drives the real spawn through a scripted fake pane; the live trigger was not reproduced against the installed codex, so no verification record claims it.
 

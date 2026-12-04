@@ -47,10 +47,15 @@ screen() {
       printf '  gpt-5 low · ~/work\n'
       ;;
     idle-forever|idle-until-pointer)
+      placeholder=${FM_FAKE_CODEX_PLACEHOLDER:-Ask Codex to do anything}
       printf '>_ OpenAI Codex (v0.167.2)\n\n'
-      if [ "$styled" = yes ]; then printf '%s[1m›%s[0m %s[2mAsk Codex to do anything%s[0m\n' "$esc" "$esc" "$esc" "$esc"
-      else printf '› Ask Codex to do anything\n'; fi
+      if [ "$styled" = yes ]; then printf '%s[1m›%s[0m %s[2m%s%s[0m\n' "$esc" "$esc" "$esc" "$placeholder" "$esc"
+      else printf '› %s\n' "$placeholder"; fi
       printf '  gpt-5 low · ~/work\n'
+      ;;
+    shell-after-codex)
+      # codex drew its banner and exited; the login shell's `❯` prompt sits below.
+      printf '>_ OpenAI Codex (v0.167.2)\n\nToken usage: total=0\n❯ \n'
       ;;
     modal)
       printf '  Update available · 0.167.2 → 0.174.0\n\n› 1. Update now (runs the installer)\n  2. Skip\n  3. Skip until next version\n'
@@ -68,6 +73,7 @@ cursor_row() {
     finished-fast) printf '7\n' ;;
     modal) printf '2\n' ;;
     shell-died) printf '1\n' ;;
+    shell-after-codex) printf '3\n' ;;
     *) printf '0\n' ;;
   esac
 }
@@ -196,6 +202,17 @@ test_a_dropped_brief_is_redelivered_once_and_the_spawn_succeeds() {
   pass "a dropped brief gets one pointer and the spawn then succeeds"
 }
 
+test_a_dropped_brief_is_recovered_under_any_codex_placeholder() {
+  local placeholder name
+  for placeholder in 'Use /skills to list available skills' 'Explain this codebase'; do
+    name=placeholder-${placeholder%% *}
+    run_case "$name" idle-until-pointer FM_FAKE_CODEX_PLACEHOLDER="$placeholder"
+    [ "$RC" -eq 0 ] || fail "a dropped brief under placeholder '$placeholder' must recover (rc=$RC): $OUT"
+    [ "$(pointer_count)" = 1 ] || fail "placeholder '$placeholder': expected exactly one brief pointer, saw $(pointer_count)"
+  done
+  pass "the dropped brief is recovered whichever placeholder codex rotates in"
+}
+
 test_a_brief_dropped_twice_refuses_the_spawn_after_exactly_one_retry() {
   run_case stuck idle-forever
   [ "$RC" -ne 0 ] || fail "a worker that never takes its brief must refuse the spawn: $OUT"
@@ -227,7 +244,9 @@ test_a_startup_dialog_is_never_typed_into() {
 test_a_launch_that_died_to_a_shell_prompt_is_never_typed_into() {
   run_case shell shell-died
   [ "$(pointer_count)" = 0 ] || fail "a pointer was typed into a bare shell prompt"
-  pass "a bare shell prompt without codex's placeholder receives no pointer"
+  run_case shell-after shell-after-codex
+  [ "$(pointer_count)" = 0 ] || fail "a pointer was typed into a shell prompt left below codex's banner"
+  pass "a bare shell prompt, with or without codex's banner above it, receives no pointer"
 }
 
 test_a_blank_capture_is_inconclusive_and_does_not_block_the_spawn() {
@@ -266,6 +285,7 @@ fm_test_run \
   test_a_worker_that_finished_its_turn_fast_is_not_mistaken_for_a_dropped_brief \
   test_a_worker_with_a_status_line_is_not_mistaken_for_a_dropped_brief \
   test_a_dropped_brief_is_redelivered_once_and_the_spawn_succeeds \
+  test_a_dropped_brief_is_recovered_under_any_codex_placeholder \
   test_a_brief_dropped_twice_refuses_the_spawn_after_exactly_one_retry \
   test_a_startup_dialog_is_never_typed_into \
   test_a_launch_that_died_to_a_shell_prompt_is_never_typed_into \

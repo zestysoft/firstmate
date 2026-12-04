@@ -5997,8 +5997,14 @@ opencode2_wait_for_delivery() {
 # the pane transcript, or a worker-written status line (the brief was acted on,
 # even if the turn already ended). Only a pane that the shared
 # composer classifier reads `empty` on every poll of a settle window, with none
-# of that evidence and codex's own `Ask Codex to do anything` placeholder on
-# screen (so a launch that died to a bare shell prompt is never typed into), is the failure; anything else - a modal, a blank or
+# of that evidence, is the failure - and only while the pane is provably codex's
+# own: its `>_ OpenAI Codex` banner is on screen and the bottom-most agent-glyph
+# row is codex's `›`. The placeholder text is not the anchor, because codex
+# rotates it (`Ask Codex to do anything`, `Use /skills ...`, example prompts);
+# the `empty` verdict already strips that dim ghost text. This rests on the
+# repo's codex composer classifier and the banner, not on a live codex check
+# here; a launch that died to a bare shell prompt (no banner, or a shell `❯`
+# below the banner) is never typed into. Anything else - a modal, a blank or
 # unreadable capture, a busy turn - is inconclusive and proceeds exactly as
 # before, because `empty` is the one verdict that authorizes typing into the
 # session and a modal must never receive that Enter. The one recovery is the
@@ -6055,8 +6061,7 @@ codex_wait_for_pickup() {
     if [ "${1:-}" = pointer-proves ] && printf '%s\n' "$pane" | grep -Fq 'Read the brief at'; then
       return 0
     fi
-    if printf '%s\n' "$pane" | grep -Fq 'Ask Codex to do anything' &&
-      [ "$(fm_backend_composer_state "$BACKEND" "$T" "$W" 2>/dev/null)" = empty ]; then
+    if codex_idle_composer "$pane"; then
       idle=$((idle + 1))
       [ "$idle" -lt "$need" ] || return 2
     else
@@ -6066,6 +6071,12 @@ codex_wait_for_pickup() {
     [ "$i" -ge "$max" ] || sleep "$interval"
   done
   return 0
+}
+
+codex_idle_composer() { # <plain-pane-capture>
+  printf '%s\n' "$1" | grep -Fq '>_ OpenAI Codex' || return 1
+  printf '%s\n' "$1" | grep -E '^[[:space:]]*(›|❯|⟩|→|❭)' | tail -n 1 | grep -Eq '^[[:space:]]*›' || return 1
+  [ "$(fm_backend_composer_state "$BACKEND" "$T" "$W" 2>/dev/null)" = empty ]
 }
 
 codex_spawn_fail() { # <detail>
