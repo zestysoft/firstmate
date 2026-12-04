@@ -1,0 +1,64 @@
+== S1: incident shape - local-only record with no local_done_head=, stamped done line, clean branch ==
+$ FM_HOME=$LAB bin/fm-merge-local.sh incident-shape
+  | ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  | ●  WATCHER DOWN - SUPERVISION IS OFF
+  | ●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+  | ●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+  | ●  This is a supervision warning only; the guarded operation WILL still run.
+  | ●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+  | ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  | merged fm/incident-shape into local main (ebb0b4fa20b7bed683fa383dda61fc0f9bd3be61 -> 408d72b) in /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.eLVlwz/cases/incident-shape/project
+  exit=0  main=408d72b (base=ebb0b4f X=408d72b)  meta-changed=yes
+  meta local_done_*: local_done_head=408d72b28ede967260ac148185a1620611c49cfb local_done_at=1796408839 
+
+== S2: legacy pre-release record (done stamped 2026-05-28, before pinned-head field existed) ==
+$ FM_HOME=$LAB bin/fm-merge-local.sh legacy-old
+  | WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+  | merged fm/legacy-old into local main (e3b17ab40bb06e67090c43c6ad55b8ddfb2e3184 -> 9f8e722) in /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.eLVlwz/cases/legacy-old/project
+  exit=0  main=9f8e722 (base=e3b17ab X=9f8e722)  meta-changed=yes
+  meta local_done_*: local_done_head=9f8e7227a1fd71bb00011e512c7c1fb4356da9bd local_done_at=1780000000 
+
+== S3 adversarial: reported X, then worker committed Y on the branch before approval ==
+$ FM_HOME=$LAB bin/fm-merge-local.sh late-commit
+  | WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+  | error: named head 396b98961e19114d0e86b32bc103ac6674a68227 was committed after the done report at=1796408839; report readiness again
+  | error: missing or malformed local done head for task late-commit; report readiness before approval
+  | comparison: recorded readiness missing-or-malformed; branch fm/late-commit at 396b98961e19114d0e86b32bc103ac6674a68227; local line main at 2502160b59149a6967699169cf3050a69f87898c; evaluated landing unresolved.
+  | Resolve the refusal above, reconcile a fresh stamped readiness report with fm-crew-state.sh, and retry after configured approval; retain the branch meanwhile.
+  exit=1  main=2502160 (base=2502160 X=358c3a6)  meta-changed=no
+  meta local_done_*: 
+
+== S4 adversarial: gate-refused report (worker reported a detached-HEAD commit) ==
+$ FM_HOME=$LAB bin/fm-merge-local.sh gate-refused
+  | WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+  | error: readiness for task gate-refused was refused: named head 52fb8304e2c0955f11cfc128c454caf42f7bd8ee is unreachable outside the worker copy
+  | error: missing or malformed local done head for task gate-refused; report readiness before approval
+  | comparison: recorded readiness missing-or-malformed; branch fm/gate-refused at f82ef3be9772991c066ab62c132102d410bbf48b; local line main at 82fff7d559595a581a72734518013b68e9b11525; evaluated landing unresolved.
+  | Resolve the refusal above, reconcile a fresh stamped readiness report with fm-crew-state.sh, and retry after configured approval; retain the branch meanwhile.
+  exit=1  main=82fff7d (base=82fff7d X=f82ef3b)  meta-changed=no
+  meta local_done_*: 
+
+== S5 adversarial: unstamped done / non-done status ==
+$ FM_HOME=$LAB bin/fm-merge-local.sh unstamped
+  | WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+  | error: the done report for task unstamped carries no at= stamp; report readiness again
+  | error: missing or malformed local done head for task unstamped; report readiness before approval
+  | comparison: recorded readiness missing-or-malformed; branch fm/unstamped at 7b843fa65bc9e07cdd9ad8f0f7a10190be64eca3; local line main at 3b4aa769060ccba0cc7b2dbc1264ccfff99424ec; evaluated landing unresolved.
+  | Resolve the refusal above, reconcile a fresh stamped readiness report with fm-crew-state.sh, and retry after configured approval; retain the branch meanwhile.
+  exit=1  main=3b4aa76 (base=3b4aa76 X=7b843fa)  meta-changed=no
+  meta local_done_*: 
+$ FM_HOME=$LAB bin/fm-merge-local.sh not-done
+  | WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+  | error: missing or malformed local done head for task not-done; report readiness before approval
+  | comparison: recorded readiness missing-or-malformed; branch fm/not-done at 04e0d08823c88bd6289ec0a882096bab8f0a1bfa; local line main at 3b4aa769060ccba0cc7b2dbc1264ccfff99424ec; evaluated landing unresolved.
+  | Resolve the refusal above, reconcile a fresh stamped readiness report with fm-crew-state.sh, and retry after configured approval; retain the branch meanwhile.
+  exit=1  main=3b4aa76 (base=3b4aa76 X=04e0d08)  meta-changed=no
+  meta local_done_*: 
+
+== S6: current pinned shape still lands via its recorded head ==
+  readiness gate pinned: local_done_head=646f6be51012564c1fc12ea5b921c07a57d0c526 local_done_at=1796408839 
+$ FM_HOME=$LAB bin/fm-merge-local.sh pinned
+  | WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+  | merged fm/pinned into local main (6dc4ea262bf4fd1e6465e35716a7d3f5a08c8c29 -> 646f6be) in /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.eLVlwz/cases/pinned/project
+  exit=0  main=646f6be (base=6dc4ea2 X=646f6be)  meta-changed=no
+  meta local_done_*: local_done_head=646f6be51012564c1fc12ea5b921c07a57d0c526 local_done_at=1796408839 

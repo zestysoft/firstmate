@@ -1,0 +1,9 @@
+== S1: incident shape - local-only record with no local_done_head=, stamped done line, clean branch ==
+$ FM_HOME=$LAB bin/fm-merge-local.sh incident-shape
+  | error: missing or malformed local done head for task incident-shape; report readiness before approval
+  | comparison: recorded readiness missing-or-malformed; branch fm/incident-shape at 351ff843039ff3ed9d73de855763249af62d8571; local line main at 48ece7d1d897bebeb50b7103516f6160411dd783; evaluated landing unresolved.
+  | Resolve the refusal above, reconcile a fresh stamped readiness report with fm-crew-state.sh, and retry after configured approval; retain the branch meanwhile.
+  exit=1  main=48ece7d (base=48ece7d X=351ff84)  meta-changed=no
+  meta local_done_*: 
+
+== S2: legacy pre-release record (done stamped 2026-05-28, before pinned-head field existed) ==
