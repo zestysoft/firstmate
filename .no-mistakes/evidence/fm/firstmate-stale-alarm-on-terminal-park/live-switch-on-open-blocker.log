@@ -1,0 +1,16 @@
+### lab home: /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.B3ga0S  switch: on
+config dir: finished-parked-stale-bound 
+real fm-crew-state.sh verdict: state: blocked · source: status-log · waiting on credentials
+pane capture: finished, sitting at the prompt|bash-3.2$|
+[round 1 (initial sight)] watcher exited rc=0 with wake output:
+    out: signal: /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.B3ga0S/state/parked.status
+    (drained+acked wake queue through seq 2)
+[round 2 (initial sight)] watcher exited rc=0 with wake output:
+    out: stale: lab:fm-parked
+    (drained+acked wake queue through seq 3)
+--- one long-lived watcher; pane redraws (idle prompt repaints, no status append) ---
+[settle after start] watcher still running after 4s: NO alarm
+[redraw 1] watcher EXITED with wake:
+    out: stale: lab:fm-parked
+    (drained+acked wake queue through seq 4)
+--- triage log (finished/parked/stale lines) ---

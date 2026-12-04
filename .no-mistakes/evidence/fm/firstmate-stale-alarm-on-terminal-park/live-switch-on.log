@@ -1,0 +1,26 @@
+### lab home: /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.S9sUPx  switch: on
+config dir: finished-parked-stale-bound 
+real fm-crew-state.sh verdict: state: done · source: status-log · ready in branch fm/parked
+pane capture: finished, sitting at the prompt|bash-3.2$|
+[round 1 (initial sight)] watcher exited rc=0 with wake output:
+    out: signal: /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.S9sUPx/state/parked.status
+    (drained+acked wake queue through seq 2)
+[round 2 (initial sight)] watcher exited rc=0 with wake output:
+    out: stale: lab:fm-parked
+    (drained+acked wake queue through seq 3)
+--- one long-lived watcher; pane redraws (idle prompt repaints, no status append) ---
+[settle after start] watcher still running after 4s: NO alarm
+[redraw 1] watcher still running after 8s: NO alarm
+[redraw 2] watcher still running after 8s: NO alarm
+[redraw 3] watcher still running after 8s: NO alarm
+--- worker runs another turn (claude-hook busy, then settled), no status append ---
+[busy turn] watcher still running after 4s: NO alarm
+[idle after the new turn] watcher EXITED with wake:
+    out: stale: lab:fm-parked
+    (drained+acked wake queue through seq 4)
+[redraw after the new turn's alarm] watcher still running after 8s: NO alarm
+--- triage log (finished/parked/stale lines) ---
+    triage: [2026-12-04T11:46:17-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): lab:fm-parked
+    triage: [2026-12-04T11:46:36-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): lab:fm-parked
+    triage: [2026-12-04T11:46:53-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): lab:fm-parked
+    triage: [2026-12-04T11:47:27-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): lab:fm-parked

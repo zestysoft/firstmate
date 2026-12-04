@@ -1,0 +1,10 @@
+ok - a finished-and-parked lane alarms once per record on any harness, then a redraw is absorbed with a visible log line
+rc=0 test_finished_parked_redraw_absorbed
+ok - finished-parked: without config/finished-parked-stale-bound a redraw alarms as before
+rc=0 test_finished_parked_is_off_without_the_switch
+ok - finished-and-parked exemption leaves failed and parked runs, refused reports, and later turns alarming
+rc=0 test_finished_parked_wedges_still_alarm
+ok - finished-and-parked exemption is refused, with the refusing signal logged, for open decisions, blockers, background work, and unrecognised verdicts
+rc=0 test_finished_parked_refusals_name_their_signal
+ok - a stale pane sitting on a terminal status is surfaced (queue + exit)
+rc=0 test_terminal_stale_surfaced
