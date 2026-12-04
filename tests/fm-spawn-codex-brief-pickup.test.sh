@@ -57,6 +57,10 @@ screen() {
       # codex drew its banner and exited; the login shell's `❯` prompt sits below.
       printf '>_ OpenAI Codex (v0.167.2)\n\nToken usage: total=0\n❯ \n'
       ;;
+    working-quotes-signin)
+      # A live session whose transcript quotes both sign-in screen lines.
+      printf ">_ OpenAI Codex (v0.167.2)\n\n› Read the brief\n\n  Welcome to Codex, OpenAI's command-line coding agent\n  1. Sign in with ChatGPT\n\n• Working (3s • esc to interrupt)\n\n› Ask Codex to do anything\n  gpt-5 low · ~/work\n"
+      ;;
     modal)
       printf '  Update available · 0.167.2 → 0.174.0\n\n› 1. Update now (runs the installer)\n  2. Skip\n  3. Skip until next version\n'
       ;;
@@ -74,6 +78,7 @@ cursor_row() {
   case "$scene" in
     idle-forever|idle-until-pointer) printf '2\n' ;;
     working) printf '6\n' ;;
+    working-quotes-signin) printf '9\n' ;;
     finished-fast) printf '7\n' ;;
     modal|signin) printf '2\n' ;;
     shell-died) printf '1\n' ;;
@@ -259,6 +264,15 @@ test_the_sign_in_screen_refuses_the_spawn_without_typing() {
   pass "the codex sign-in screen refuses the spawn loudly and receives no keys"
 }
 
+test_a_working_session_quoting_the_sign_in_screen_spawns_cleanly() {
+  run_case signin-quoted working-quotes-signin
+  [ "$RC" -eq 0 ] || fail "a working session whose transcript quotes the sign-in lines must spawn cleanly (rc=$RC): $OUT"
+  grep -Fq "welcome/sign-in screen" <<<"$OUT" && fail "a working session was refused as the sign-in screen: $OUT"
+  grep -Fq "spawned $CASE_ID" <<<"$OUT" || fail "the spawn did not report success: $OUT"
+  [ "$(pointer_count)" = 0 ] || fail "a working session received a pointer"
+  pass "a working session that quotes the sign-in lines is not mistaken for the sign-in screen"
+}
+
 test_a_launch_that_died_to_a_shell_prompt_is_never_typed_into() {
   run_case shell shell-died
   [ "$(pointer_count)" = 0 ] || fail "a pointer was typed into a bare shell prompt"
@@ -307,6 +321,7 @@ fm_test_run \
   test_a_brief_dropped_twice_refuses_the_spawn_after_exactly_one_retry \
   test_a_startup_dialog_is_never_typed_into \
   test_the_sign_in_screen_refuses_the_spawn_without_typing \
+  test_a_working_session_quoting_the_sign_in_screen_spawns_cleanly \
   test_a_launch_that_died_to_a_shell_prompt_is_never_typed_into \
   test_a_blank_capture_is_inconclusive_and_does_not_block_the_spawn \
   test_a_raw_launch_command_is_not_gated \

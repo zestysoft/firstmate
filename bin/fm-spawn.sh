@@ -6046,10 +6046,12 @@ codex_pickup_evidence() { # <plain-pane-capture>
 
 # codex_signin_screen <plain-pane-capture>: codex's welcome/sign-in onboarding
 # screen, which a worker can land on even with a logged-in machine. It carries
-# no `>_ OpenAI Codex` banner, so it is identified by its own two lines, both
-# required so a transcript that merely mentions one cannot trip the refusal.
+# no `>_ OpenAI Codex` banner, so it is identified by its own two lines with the
+# banner absent; a session transcript (which sits under the banner) that quotes
+# both lines never trips the refusal.
 # The gate never types into or dismisses it and never touches credentials.
 codex_signin_screen() {
+  printf '%s\n' "$1" | grep -Fq '>_ OpenAI Codex' && return 1
   printf '%s\n' "$1" | grep -Fq "Welcome to Codex, OpenAI's command-line coding agent" || return 1
   printf '%s\n' "$1" | grep -Fq 'Sign in with ChatGPT'
 }
