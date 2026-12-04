@@ -295,6 +295,7 @@ An episode older than the deadline whose rows are still queued is announced agai
 A handling episode older than the deadline with an empty queue retires, while a downtime episode with an empty queue stays, because it records a real watcher gap.
 A handling successor skips the deadline at startup, where it discards the recovery answer, and applies it on its first poll.
 The deadline never consumes a row, so it agrees with any drain-side refusal to acknowledge a wake nobody handled: both leave the row queued until a real acknowledgement names it.
+`tests/fm-wake-queue.test.sh`'s `test_ack_deadline_*` cases pin this contract.
 
 ## Per-actor acknowledgement
 
