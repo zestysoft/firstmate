@@ -1,0 +1,67 @@
+
+=== [target 490105aa] S1 no-mistakes ship, copy gone, branch has commits on no remote
+$ fm-teardown.sh task-x1    [FM_HOME=lab, copy gone]
+  stderr| fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.ak0nyH
+  stderr| REFUSED: worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.ak0nyH/work/wt is gone, but branch fm/task-x1 in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.ak0nyH/work/project has work that is not on any remote and not landed in main; landing is unproven.
+  stderr| unlanded commits:
+  stderr| e53f458 add f.txt
+  stderr| Push the branch or land it (bin/fm-merge-local.sh for local-only, or its PR), then re-run; or get the captain's explicit OK to discard, then --force.
+  exit=1  meta=present  backlog=in_flight  branch=kept
+
+=== [target 490105aa] S2 no-mistakes ship, copy gone, branch pushed to origin
+$ fm-teardown.sh task-x1    [FM_HOME=lab, copy gone]
+  stdout| /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.8yw0Xl/work/project: already current
+  stdout| teardown task-x1 complete (window firstmate:fm-task-x1, worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.8yw0Xl/work/wt)
+  stdout| Backlog: task-x1 is closed in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.8yw0Xl/data/backlog.md. Run bin/fm-tasks-axi.sh ready for dependency-cleared candidates, check date gates, and dispatch only work whose blockers are gone and date is due.
+  stderr| fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.8yw0Xl
+  exit=0  meta=retired  backlog=done  branch=kept
+
+=== [target 490105aa] S3 no-mistakes ship, copy gone, squash-merged upstream and remote branch pruned
+$ fm-teardown.sh task-x1    [FM_HOME=lab, copy gone]
+  stdout| /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.WNqyrb/work/project: synced 313dd42..345d8e8
+  stdout| teardown task-x1 complete (window firstmate:fm-task-x1, worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.WNqyrb/work/wt)
+  stdout| Backlog: task-x1 is closed in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.WNqyrb/data/backlog.md. Run bin/fm-tasks-axi.sh ready for dependency-cleared candidates, check date gates, and dispatch only work whose blockers are gone and date is due.
+  stderr| fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.WNqyrb
+  exit=0  meta=retired  backlog=done  branch=kept
+
+=== [target 490105aa] S4 (adversarial) no-mistakes ship, copy gone, merged only into LOCAL main, never pushed
+$ fm-teardown.sh task-x1    [FM_HOME=lab, copy gone]
+  stderr| fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.25RkH8
+  stderr| REFUSED: worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.25RkH8/work/wt is gone, but branch fm/task-x1 in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.25RkH8/work/project has work that is not on any remote and not landed in main; landing is unproven.
+  stderr| unlanded commits:
+  stderr| 2155efd add f.txt
+  stderr| Push the branch or land it (bin/fm-merge-local.sh for local-only, or its PR), then re-run; or get the captain's explicit OK to discard, then --force.
+  exit=1  meta=present  backlog=in_flight  branch=kept
+
+=== [target 490105aa] S5 no-mistakes ship, copy gone, no pr= recorded, merged PR discovered by branch
+$ fm-teardown.sh task-x1    [FM_HOME=lab, copy gone]
+  stdout| /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.aQbcfi/work/project: already current
+  stdout| teardown task-x1 complete (window firstmate:fm-task-x1, worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.aQbcfi/work/wt)
+  stdout| Backlog: task-x1 is closed in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.aQbcfi/data/backlog.md. Run bin/fm-tasks-axi.sh ready for dependency-cleared candidates, check date gates, and dispatch only work whose blockers are gone and date is due.
+  stderr| fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.aQbcfi
+  exit=0  meta=retired  backlog=done  branch=kept
+  backlog row: 6:- [x] task-x1 - lab fixture https://github.com/example/repo/pull/7 (kind: ship) (merged 2026-12-03) 
+
+=== [target 490105aa] S6 local-only ship, copy gone, content-equal replay landed on local main
+$ fm-teardown.sh task-x1    [FM_HOME=lab, copy gone]
+  stdout| teardown task-x1 complete (window firstmate:fm-task-x1, worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.4UQOgF/work/wt)
+  stdout| Backlog: task-x1 is closed in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.4UQOgF/data/backlog.md. Run bin/fm-tasks-axi.sh ready for dependency-cleared candidates, check date gates, and dispatch only work whose blockers are gone and date is due.
+  stderr| fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.4UQOgF
+  exit=0  meta=retired  backlog=done  branch=kept
+
+=== [target 490105aa] S7 local-only ship, copy gone, unmerged local work
+$ fm-teardown.sh task-x1    [FM_HOME=lab, copy gone]
+  stderr| fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.Wtjsan
+  stderr| REFUSED: worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.Wtjsan/work/wt is gone, but branch fm/task-x1 in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.Wtjsan/work/project has work that is not on any remote and not landed in main; landing is unproven.
+  stderr| unlanded commits:
+  stderr| 7a0d8bb add f.txt
+  stderr| Push the branch or land it (bin/fm-merge-local.sh for local-only, or its PR), then re-run; or get the captain's explicit OK to discard, then --force.
+  exit=1  meta=present  backlog=in_flight  branch=kept
+
+=== [target 490105aa] S8 escape hatch: S1 setup with --force
+$ fm-teardown.sh task-x1 --force   [FM_HOME=lab, copy gone]
+  stdout| /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.71otl8/work/project: already current
+  stdout| teardown task-x1 complete (window firstmate:fm-task-x1, worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.71otl8/work/wt)
+  stdout| Backlog: task-x1 is closed in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.71otl8/data/backlog.md. Run bin/fm-tasks-axi.sh ready for dependency-cleared candidates, check date gates, and dispatch only work whose blockers are gone and date is due.
+  stderr| fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.71otl8
+  exit=0  meta=retired  backlog=done  branch=kept

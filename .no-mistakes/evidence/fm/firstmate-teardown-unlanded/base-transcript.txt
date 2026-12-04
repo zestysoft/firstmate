@@ -1,0 +1,29 @@
+=== [base 1aeba762 (before fix)] S1 no-mistakes ship, copy gone, branch has commits on no remote
+$ fm-teardown.sh task-x1    [FM_HOME=lab, copy gone]
+  stdout| /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.FeP8ud/work/project: already current
+  stdout| teardown task-x1 complete (window firstmate:fm-task-x1, worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.FeP8ud/work/wt)
+  stdout| Backlog: task-x1 is closed in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.FeP8ud/data/backlog.md. Run bin/fm-tasks-axi.sh ready for dependency-cleared candidates, check date gates, and dispatch only work whose blockers are gone and date is due.
+  exit=0  meta=retired  backlog=done  branch=kept
+
+=== [base 1aeba762 (before fix)] S2 no-mistakes ship, copy gone, branch pushed to origin
+=== [base 1aeba762 (before fix)] S4 (adversarial) no-mistakes ship, copy gone, merged only into LOCAL main, never pushed
+$ fm-teardown.sh task-x1    [FM_HOME=lab, copy gone]
+  stdout| /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.iolFI6/work/project: STUCK: on branch main with uncommitted changes, 0 commits behind origin/main - needs attention
+  stdout| teardown task-x1 complete (window firstmate:fm-task-x1, worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.iolFI6/work/wt)
+  stdout| Backlog: task-x1 is closed in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.iolFI6/data/backlog.md. Run bin/fm-tasks-axi.sh ready for dependency-cleared candidates, check date gates, and dispatch only work whose blockers are gone and date is due.
+  exit=0  meta=retired  backlog=done  branch=kept
+
+=== [base 1aeba762 (before fix)] S5 no-mistakes ship, copy gone, no pr= recorded, merged PR discovered by branch
+=== [base 1aeba762 (before fix)] S7 local-only ship, copy gone, unmerged local work
+$ fm-teardown.sh task-x1    [FM_HOME=lab, copy gone]
+  stdout| teardown task-x1 complete (window firstmate:fm-task-x1, worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.zV9kyb/work/wt)
+  stdout| Backlog: task-x1 is closed in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.zV9kyb/data/backlog.md. Run bin/fm-tasks-axi.sh ready for dependency-cleared candidates, check date gates, and dispatch only work whose blockers are gone and date is due.
+  exit=0  meta=retired  backlog=done  branch=kept
+
+=== [base 1aeba762 (before fix)] S8 escape hatch: S1 setup with --force
+=== [base 1aeba762 (before fix)] S8 escape hatch: S1 setup with --force
+$ fm-teardown.sh task-x1 --force   [FM_HOME=lab, copy gone]
+  stdout| /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.uEtbTD/work/project: already current
+  stdout| teardown task-x1 complete (window firstmate:fm-task-x1, worktree /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.uEtbTD/work/wt)
+  stdout| Backlog: task-x1 is closed in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.uEtbTD/data/backlog.md. Run bin/fm-tasks-axi.sh ready for dependency-cleared candidates, check date gates, and dispatch only work whose blockers are gone and date is due.
+  exit=0  meta=retired  backlog=done  branch=kept
