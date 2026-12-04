@@ -2058,58 +2058,52 @@ test_per_task_records_replace_monolithic_index() {
   pass 'per-task records land when the line dropped an untouched monolithic index, and a branch edit of it still refuses'
 }
 
-# A record written before local_done_head= existed (the first pinned-head
-# release, 2026-10-28, epoch 1793225799) carries readiness only as a stamped
-# done line in the status log; the ship branch tip is the head.
-legacy_done() {  # <at-epoch>
+# A record with no local_done_head= field (written before that field existed,
+# or a done report the readiness gate never evaluated) carries readiness only
+# as the stamped done line in the status log. Landing puts that line through
+# the readiness gate, which pins the worker's reported head, and lands exactly
+# that head; a refused report never lands the branch tip.
+unpinned_done() {  # <at-epoch>
   printf 'done [at=%s]: ready in branch fm/local-task\n' "$1" > "$HOME_DIR/state/local-task.status"
 }
-legacy_case() {  # <name>: a case whose X was committed before the release
-  make_case "$1"
-  GIT_COMMITTER_DATE=@1792000000 git -C "$WT" commit -q --amend --no-edit
-  X=$(git -C "$WT" rev-parse HEAD)
-}
-test_legacy_status_only_readiness() {
-  legacy_case legacy-ready
-  legacy_done 1792003600
-  printf 'resolved: captain note\n' >> "$HOME_DIR/state/local-task.status"
-  land >/dev/null || fail 'a legacy status-only ready record did not land'
-  [ "$(git -C "$PROJ" rev-parse HEAD)" = "$X" ] || fail 'legacy landing did not use the branch tip'
+test_unpinned_readiness_goes_through_gate() {
+  local at out
+  for at in 1780000000 "$(date +%s)"; do
+    make_case "unpinned-ready-$at"
+    unpinned_done "$at"
+    land >/dev/null || fail "an unpinned ready report at=$at did not land"
+    [ "$(git -C "$PROJ" rev-parse HEAD)" = "$X" ] || fail 'unpinned landing did not use the reported head'
+    [ "$(fm_dod_local_done_head "$META")" = "$X" ] || fail 'the gate did not record the reported head'
+  done
 
-  legacy_case legacy-no-status
+  make_case unpinned-no-status
   assert_refused
-  legacy_case legacy-not-done
-  printf 'working [at=1792003600]: busy\n' > "$HOME_DIR/state/local-task.status"
+  make_case unpinned-not-done
+  printf 'working [at=%s]: busy\n' "$(date +%s)" > "$HOME_DIR/state/local-task.status"
   assert_refused
-  legacy_case legacy-unstamped
-  printf 'done: ready in branch fm/local-task\n' > "$HOME_DIR/state/local-task.status"
-  assert_refused
-  # A commit made after the ready report is a different head than was reported.
-  legacy_case legacy-newer-commit
-  legacy_done 1791000000
-  assert_refused
-  # A present but malformed head field never falls back to the status log.
-  legacy_case legacy-malformed
-  legacy_done 1792003600
+  # A present but malformed head field is never re-derived from the status log.
+  make_case unpinned-malformed
+  unpinned_done "$(date +%s)"
   printf 'local_done_head=%s\n' "${X:0:8}" >> "$META"
   assert_refused
-  # A current-era done the readiness gate refused pins no head and must not
-  # land the branch tip: the worker reported Y from a detached HEAD.
-  make_case legacy-gate-refused
+  # The worker reported Y from a detached HEAD: the gate refuses it as
+  # unreachable outside the worker copy, so neither Y nor the branch tip X lands.
+  make_case unpinned-gate-refused
   git -C "$WT" checkout -q --detach
   git -C "$WT" commit -q --allow-empty -m Y
-  record_done "$(date +%s)" >/dev/null && fail 'an unreachable named head was accepted'
-  legacy_done "$(date +%s)"
+  unpinned_done "$(date +%s)"
+  out=$(land 2>&1) && fail "a gate-refused report landed: $out"
+  assert_contains "$out" 'unreachable outside the worker copy' 'refusal omitted the gate reason'
   assert_refused
   # The current shape still names its own head, whatever the status says.
-  make_case legacy-current
+  make_case unpinned-current
   printf 'working: busy\n' > "$HOME_DIR/state/local-task.status"
   record_done || fail 'done head was not accepted'
   land >/dev/null || fail 'current-shape record did not land'
-  pass 'a pre-release status-only ready record lands; missing, unstamped, late-commit, malformed and gate-refused records still refuse'
+  pass 'an unpinned ready report is gated, pinned and lands; no, non-done, malformed and gate-refused readiness still refuse'
 }
 
-fm_test_run test_legacy_status_only_readiness test_per_task_records_replace_monolithic_index test_project_record_directory test_project_record_directory_refusals test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \
+fm_test_run test_unpinned_readiness_goes_through_gate test_per_task_records_replace_monolithic_index test_project_record_directory test_project_record_directory_refusals test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \
   test_identical_record_replay_losing_main_refuses test_identical_replay_preserving_main_is_ready test_identical_record_replay_requires_newer_report \
   test_different_record_replay_keeps_head test_identical_record_replay_missing_heads_refuse \
   test_fast_forward_index_shapes_preserve_other_lanes test_record_index_shapes_preserve_other_lanes test_record_index_shapes_refuse_bad_entries test_record_replay_freeform_markdown test_record_replay_branch_race_refuses test_string_only_manifest_index_lands test_new_shared_files_fast_forward test_record_replay_preserves_new_line_only_index test_fast_forward_record_loss_refuses test_stale_record_replay_lands_and_contains test_record_replay_refuses_lost_lines_and_objects \
