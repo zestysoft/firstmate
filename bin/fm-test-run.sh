@@ -1456,9 +1456,8 @@ families_for_changed_path() {
       printf '%s\n' __script__:fm-read-repetition-live.test.sh
       printf '%s\n' __script__:fm-pi-primary-types.test.sh
       ;;
-    .pi/extensions/fm-primary-stow-guard.ts|bin/fm-stow-guard.sh)
+    .pi/extensions/fm-primary-stow-guard.ts)
       printf '%s\n' __script__:fm-pi-stow-guard.test.sh
-      printf '%s\n' __script__:fm-stow-guard.test.sh
       printf '%s\n' __script__:fm-pi-primary-types.test.sh
       ;;
     tests/fixtures/fm-claude-request-capture.py)

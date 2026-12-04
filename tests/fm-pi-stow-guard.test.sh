@@ -18,7 +18,10 @@ pi_config() {  # <config-body|-> [env...]
   shift
   rm -f "$PRIMARY/config/stow-guard"
   [ "$body" = - ] || printf '%b' "$body" > "$PRIMARY/config/stow-guard"
-  env FM_ROOT_OVERRIDE="$PRIMARY" FM_HOME="$PRIMARY" "$@" "$GUARD" --pi-config </dev/null 2>&1
+  env FM_ROOT_OVERRIDE="$PRIMARY" FM_HOME="$PRIMARY" FM_STOW_GUARD_NOW=1000 "$@" "$GUARD" --pi-config </dev/null 2>&1
+}
+pi_stow() {  # <now>
+  env FM_ROOT_OVERRIDE="$PRIMARY" FM_HOME="$PRIMARY" FM_STOW_GUARD_NOW="$1" "$GUARD" --pi-stow </dev/null 2>&1
 }
 
 out=$(pi_config -)
@@ -26,20 +29,35 @@ out=$(pi_config -)
 pass "absent config/stow-guard leaves the Pi gate off"
 
 out=$(pi_config '# c\n\n')
-[ "$(jq -c . <<<"$out")" = '{"tokens":300000,"percent":null,"hours":24}' ] || fail "defaults wrong: $out"
+[ "$(jq -c . <<<"$out")" = '{"tokens":300000,"percent":null,"hours":24,"last_stow":1000}' ] || fail "defaults wrong: $out"
 pass "an empty opt-in file yields the Claude guard's defaults"
 
 out=$(pi_config 'tokens=5000\nhours=3\npercent=70\n')
-[ "$(jq -c . <<<"$out")" = '{"tokens":5000,"percent":70,"hours":3}' ] || fail "full config wrong: $out"
+[ "$(jq -c . <<<"$out")" = '{"tokens":5000,"percent":70,"hours":3,"last_stow":1000}' ] || fail "full config wrong: $out"
 pass "tokens, hours, and percent lines are read by the shared parser"
 
 out=$(pi_config 'percent=60\n')
-[ "$(jq -c . <<<"$out")" = '{"tokens":null,"percent":60,"hours":24}' ] || fail "percent-only wrong: $out"
+[ "$(jq -c . <<<"$out")" = '{"tokens":null,"percent":60,"hours":24,"last_stow":1000}' ] || fail "percent-only wrong: $out"
 pass "a percent-only file drops the default token line"
 
 out=$(pi_config 'percent=100\ntokens=0\nhours=x\n')
-[ "$(jq -c . <<<"$out")" = '{"tokens":300000,"percent":null,"hours":24}' ] || fail "unusable values wrong: $out"
+[ "$(jq -c . <<<"$out")" = '{"tokens":300000,"percent":null,"hours":24,"last_stow":1000}' ] || fail "unusable values wrong: $out"
 pass "unusable percent, tokens, and hours keep their defaults"
+
+rm -f "$PRIMARY/state/.stow-guard.json"
+out=$(pi_config 'hours=2\n')
+[ "$(jq -c .last_stow <<<"$out")" = 1000 ] || fail "first opt-in read must start the clock at now: $out"
+printf '{"last_stow":500,"asked":7,"fired":{"s1":true}}\n' > "$PRIMARY/state/.stow-guard.json"
+out=$(pi_config 'hours=2\n')
+[ "$(jq -c .last_stow <<<"$out")" = 500 ] || fail "a stored Claude last_stow must carry into Pi: $out"
+pass "the Pi age clock reads the Claude guard's stored last_stow across sessions"
+
+pi_stow 4000 >/dev/null
+[ "$(jq -c . "$PRIMARY/state/.stow-guard.json")" = '{"last_stow":4000,"asked":7,"fired":{"s1":true}}' ] \
+  || fail "--pi-stow must set last_stow and keep the rest: $(cat "$PRIMARY/state/.stow-guard.json")"
+out=$(pi_config 'hours=2\n')
+[ "$(jq -c .last_stow <<<"$out")" = 4000 ] || fail "a later session must see the Pi stow: $out"
+pass "a Pi stow is recorded in the shared state and seen by the next session"
 
 printf 'secondmate-1\n' > "$PRIMARY/.fm-secondmate-home"
 out=$(pi_config 'tokens=5000\n')
@@ -63,16 +81,17 @@ function harness(gate: any, owns = true) {
     sendUserMessage: async (text: string) => { sent.push(text); },
   };
   let clock = 1_000_000;
-  registerStowGuard(pi, { gate: () => gate, owns: () => owns, now: () => clock });
+  let recorded = 0;
+  registerStowGuard(pi, { gate: () => gate, owns: () => owns, now: () => clock, recordStow: () => { recorded++; } });
   let usage: any = { tokens: 100, contextWindow: 10000, percent: 1 };
   const ctx: any = { cwd: "/x", getContextUsage: () => usage };
   const use = (tokens: number) => { usage = { tokens, contextWindow: 10000, percent: tokens / 100 }; };
   const fire = (name: string, event: any = {}) => handlers.get(name)!(event, ctx);
   fire("session_start");
-  return { sent, use, fire, tick: (s: number) => { clock += s; }, setUsage: (u: any) => { usage = u; } };
+  return { sent, use, fire, tick: (s: number) => { clock += s; }, setUsage: (u: any) => { usage = u; }, recorded: () => recorded };
 }
 const check = (name: string, body: () => void) => { body(); console.log(`pass\t${name}`); };
-const gate = { tokens: 5000, percent: null, hours: 24 };
+const gate = { tokens: 5000, percent: null, hours: 24, last_stow: 1_000_000 };
 
 check("asks once per crossing and re-arms below two-thirds", () => {
   const h = harness(gate);
@@ -86,7 +105,7 @@ check("asks once per crossing and re-arms below two-thirds", () => {
 });
 
 check("percent-of-window line triggers on a small window", () => {
-  const h = harness({ tokens: null, percent: 60, hours: 24 });
+  const h = harness({ tokens: null, percent: 60, hours: 24, last_stow: 1_000_000 });
   h.use(5900); h.fire("agent_settled"); assert.equal(h.sent.length, 0);
   h.use(6000); h.fire("agent_settled"); assert.deepEqual(h.sent, [ASK_CONTEXT]);
 });
@@ -117,6 +136,28 @@ check("compaction is never held at the hard limit or below the line", () => {
   const u = harness(gate);
   u.setUsage({ tokens: null, contextWindow: 10000, percent: null });
   assert.equal(u.fire("session_before_compact"), undefined, "unknown usage never holds");
+  const w = harness(gate);
+  w.setUsage({ tokens: 5500 });
+  assert.equal(w.fire("session_before_compact"), undefined, "an unknown window never holds");
+});
+
+check("a stow before the crossing still gets the ask and the hold", () => {
+  const h = harness({ tokens: null, percent: 60, hours: 24, last_stow: 1_000_000 });
+  h.use(5000); h.fire("input", { text: "/skill:stow" }); h.fire("agent_settled");
+  assert.equal(h.sent.length, 0);
+  h.use(6000); h.fire("agent_settled");
+  assert.deepEqual(h.sent, [ASK_CONTEXT], "a stow at 50% must not skip the 60% ask");
+  assert.deepEqual(h.fire("session_before_compact"), { cancel: true });
+  assert.deepEqual(h.sent, [ASK_CONTEXT, ASK_HOLD]);
+});
+
+check("a stow records the shared age clock", () => {
+  const h = harness(gate);
+  h.fire("input", { text: "/skill:stow" });
+  assert.equal(h.recorded(), 1);
+  const u = harness(gate, false);
+  u.fire("input", { text: "/skill:stow" });
+  assert.equal(u.recorded(), 0, "an unowned session records nothing");
 });
 
 check("a new crossing after compaction can hold again", () => {
@@ -134,10 +175,16 @@ check("an unowned session is silent", () => {
 });
 
 check("age ask fires after the hour line and not again within an hour", () => {
-  const h = harness({ tokens: 5000, percent: null, hours: 1 });
+  const h = harness({ tokens: 5000, percent: null, hours: 1, last_stow: 1_000_000 });
   h.tick(3599); h.fire("agent_settled"); assert.equal(h.sent.length, 0);
   h.tick(1); h.fire("agent_settled"); assert.deepEqual(h.sent, [ASK_AGE(1)]);
   h.tick(60); h.fire("agent_settled"); assert.equal(h.sent.length, 1);
+});
+
+check("a restarted session asks from the stored stow age", () => {
+  const h = harness({ tokens: 5000, percent: null, hours: 1, last_stow: 1_000_000 - 7200 });
+  h.fire("agent_settled");
+  assert.deepEqual(h.sent, [ASK_AGE(1)], "the age clock does not restart with the session");
 });
 TS
 ); then

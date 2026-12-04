@@ -9,7 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-export type StowGate = { tokens: number | null; percent: number | null; hours: number };
+export type StowGate = { tokens: number | null; percent: number | null; hours: number; last_stow: number };
 
 // A compaction at or past this share of the window is never held: a stuck
 // session is worse than a lost note.
@@ -53,10 +53,11 @@ const rearmed = (gate: StowGate, usage: Usage): boolean =>
 export function registerStowGuard(pi: ExtensionAPI, options: {
   gate: () => StowGate | undefined;
   owns: (ctx: ExtensionContext) => boolean;
+  recordStow?: () => void;
   now?: () => number;
 }): void {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
-  let asked = false;
+  let crossing = false;
   let held = false;
   let stowed = false;
   let lastStow: number | undefined;
@@ -70,28 +71,44 @@ export function registerStowGuard(pi: ExtensionAPI, options: {
   const active = (ctx: ExtensionContext): StowGate | undefined => {
     try { return options.owns(ctx) ? options.gate() : undefined; } catch { return undefined; }
   };
-  const noteStow = (): void => { stowed = true; lastStow = now(); };
+  // Entering a crossing forgets any earlier stow: only a stow made after the
+  // line was crossed counts for that crossing.
+  const enter = (): boolean => {
+    if (crossing) return false;
+    crossing = true;
+    stowed = false;
+    return true;
+  };
+  const noteStow = (ctx: ExtensionContext): void => {
+    const gate = active(ctx);
+    if (!gate) return;
+    lastStow = now();
+    try { options.recordStow?.(); } catch { /* The in-session clock still moves. */ }
+    const usage = readUsage(ctx);
+    if (usage && crossed(gate, usage)) {
+      enter();
+      stowed = true;
+    }
+  };
 
   pi.on("session_start", (_event, ctx) => {
-    asked = held = stowed = false;
+    crossing = held = stowed = false;
     lastAgeAsk = 0;
-    // The age clock starts at the first opt-in session, as the Claude guard's does.
-    lastStow = active(ctx) ? now() : undefined;
+    lastStow = active(ctx)?.last_stow;
   });
-  pi.on("input", (event) => {
-    if (/^\/skill:stow(\s|$)/.test(event.text.trim())) noteStow();
+  pi.on("input", (event, ctx) => {
+    if (/^\/skill:stow(\s|$)/.test(event.text.trim())) noteStow(ctx);
   });
-  pi.on("tool_call", (event) => {
+  pi.on("tool_call", (event, ctx) => {
     const path = (event.input as { path?: unknown } | undefined)?.path;
-    if (event.toolName === "read" && typeof path === "string" && /(^|[/\\])stow[/\\]SKILL\.md$/.test(path)) noteStow();
+    if (event.toolName === "read" && typeof path === "string" && /(^|[/\\])stow[/\\]SKILL\.md$/.test(path)) noteStow(ctx);
   });
   pi.on("agent_settled", (_event, ctx) => {
     const gate = active(ctx);
     if (!gate) return;
     const usage = readUsage(ctx);
-    if (usage && rearmed(gate, usage)) { asked = held = stowed = false; }
-    if (usage && crossed(gate, usage) && !asked && !stowed) {
-      asked = true;
+    if (usage && rearmed(gate, usage)) { crossing = held = false; }
+    if (usage && crossed(gate, usage) && enter()) {
       send(ASK_CONTEXT);
       return;
     }
@@ -103,25 +120,29 @@ export function registerStowGuard(pi: ExtensionAPI, options: {
   });
   pi.on("session_before_compact", (_event, ctx) => {
     const gate = active(ctx);
-    if (!gate || held || stowed) return;
+    if (!gate || held) return;
     const usage = readUsage(ctx);
     if (!usage || !crossed(gate, usage)) return;
-    if (usage.percent !== null && usage.percent >= HARD_LIMIT_PERCENT) return;
+    if (usage.percent === null || usage.percent >= HARD_LIMIT_PERCENT) return;
+    enter();
+    if (stowed) return;
     held = true;
-    asked = true;
     send(ASK_HOLD);
     return { cancel: true };
   });
 }
 
-function readGate(): StowGate | undefined {
-  const result = spawnSync(join(root, "bin/fm-stow-guard.sh"), ["--pi-config"], {
+const runGuard = (mode: "--pi-config" | "--pi-stow") =>
+  spawnSync(join(root, "bin/fm-stow-guard.sh"), [mode], {
     encoding: "utf8", timeout: 5000, input: "", env: process.env,
   });
+
+function readGate(): StowGate | undefined {
+  const result = runGuard("--pi-config");
   if (result.status !== 0 || !result.stdout.trim()) return undefined;
   try {
     const parsed = JSON.parse(result.stdout) as StowGate;
-    return typeof parsed.hours === "number" ? parsed : undefined;
+    return typeof parsed.hours === "number" && typeof parsed.last_stow === "number" ? parsed : undefined;
   } catch { return undefined; }
 }
 
@@ -139,5 +160,5 @@ export default function (pi: ExtensionAPI): void {
   // removing the file or entering a secondmate home turns the guard off.
   let gate: StowGate | undefined;
   pi.on("session_start", () => { gate = readGate(); });
-  registerStowGuard(pi, { owns: ownsPrimary, gate: () => gate });
+  registerStowGuard(pi, { owns: ownsPrimary, gate: () => gate, recordStow: () => { runGuard("--pi-stow"); } });
 }
