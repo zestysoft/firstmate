@@ -4310,7 +4310,8 @@ fi
 # scaffold always writes the worker's status append as `>> '<state>/<id>.status'`
 # on the `{state}` line, for ship, scout, and secondmate charter alike; that one
 # anchor must name the task being spawned. A brief without it (hand-written or
-# pre-anchor) is not refused. The line printed names the task and its title.
+# pre-anchor) is not refused. The lines printed name the task and its title,
+# then the brief's own Captain's intent line, which is what is delivered.
 if [ -f "$BRIEF" ]; then
   BRIEF_ANCHOR_IDS=$(sed -n "/{state}/s/.*>> *'.*\/\([^\/']*\)\.status'.*/\1/p" "$BRIEF" | sort -u)
   if [ -n "$BRIEF_ANCHOR_IDS" ] && [ "$BRIEF_ANCHOR_IDS" != "$ID" ]; then
@@ -4323,11 +4324,13 @@ if [ -f "$BRIEF" ]; then
     BRIEF_TITLE=$(fm_backlog_row_show "$BRIEF_DATA_ABS" "$ID" --full 2>/dev/null |
       sed -n 's/^  title: *//p' | head -n 1 | sed 's/^"\(.*\)"$/\1/')
   fi
+  BRIEF_INTENT=$(awk '/^## Captain.s intent/ {f=1; next} f && NF {print; exit}' "$BRIEF")
   if [ -z "$BRIEF_TITLE" ]; then
-    BRIEF_TITLE=$(awk '/^## Captain.s intent/ {f=1; next} f && NF {print; exit}' "$BRIEF")
+    BRIEF_TITLE=$BRIEF_INTENT
     [ -n "$BRIEF_TITLE" ] || BRIEF_TITLE=$(awk 'NF && !/^#/ {print; exit}' "$BRIEF")
   fi
   echo "spawning task $ID: $(printf '%s' "$BRIEF_TITLE" | cut -c1-160)"
+  echo "brief intent: $(printf '%s' "$BRIEF_INTENT" | cut -c1-160)"
 fi
 # Project capacity admission (bin/fm-project-capacity-lib.sh owns the
 # declaration, what holds a place, and why this is race-safe). A fresh worker
