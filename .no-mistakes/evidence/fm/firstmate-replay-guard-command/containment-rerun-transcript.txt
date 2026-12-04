@@ -1,0 +1,21 @@
+### Scenario C: teardown containment fallback (fm_dod_local_content_in_line) with relative FM_CONFIG_OVERRIDE, lost worker change
+exit=1
+git -C /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/worker merge-tree --write-tree c23415ce16240ca53676b67c8cffc25bb407d569 4353c0e3b0bed3a960ebdb35c4d71a7071d6f523 failed (exit 1; stderr: <empty>); CONFLICT (content): Merge conflict in f.txt; GIT_ALTERNATE_OBJECT_DIRECTORIES=/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/owner/.git/objects python3 {run-worktree}/bin/fm-local-record-replay.py /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/worker demo-task 4353c0e3b0bed3a960ebdb35c4d71a7071d6f523 c23415ce16240ca53676b67c8cffc25bb407d569 /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/cfgdir/local-landing-records.json --contained failed (exit 1; stderr: REFUSED: record replay: f.txt: would lose line(s): 'line')
+--- extracted command: GIT_ALTERNATE_OBJECT_DIRECTORIES=/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/owner/.git/objects python3 {run-worktree}/bin/fm-local-record-replay.py /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/worker demo-task 4353c0e3b0bed3a960ebdb35c4d71a7071d6f523 c23415ce16240ca53676b67c8cffc25bb407d569 /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/cfgdir/local-landing-records.json --contained
+--- copied re-run from cwd=/ :
+exit=1
+REFUSED: record replay: f.txt: would lose line(s): 'line'
+Re-run this check (changes no ref, index or checkout): GIT_ALTERNATE_OBJECT_DIRECTORIES=/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/owner/.git/objects python3 {run-worktree}/bin/fm-local-record-replay.py /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/worker demo-task 4353c0e3b0bed3a960ebdb35c4d71a7071d6f523 c23415ce16240ca53676b67c8cffc25bb407d569 /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/cfgdir/local-landing-records.json --contained
+same refusal: yes
+
+### Scenario D: --file-proof content refusal via alternates, valid config
+exit=1
+REFUSED: record replay: f.txt: branch bytes, type or mode differ from the local line
+Re-run this check (changes no ref, index or checkout): GIT_ALTERNATE_OBJECT_DIRECTORIES=/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/owner/.git/objects python3 {run-worktree}/bin/fm-local-record-replay.py /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/worker demo-task 4353c0e3b0bed3a960ebdb35c4d71a7071d6f523 c23415ce16240ca53676b67c8cffc25bb407d569 /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/tmp.HourssCVCn/cfgdir/local-landing-records.json --file-proof
+re-run exit=1
+REFUSED: record replay: f.txt: branch bytes, type or mode differ from the local line
+same refusal: yes
+
+### Scenario E: success path prints no re-run line (owner line contains worker head)
+exit=0
+0

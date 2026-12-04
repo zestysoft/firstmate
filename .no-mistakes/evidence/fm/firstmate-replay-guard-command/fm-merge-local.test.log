@@ -18,7 +18,7 @@ ok - a configured index absent in the task base and head preserves the line file
 ok - even an approved fast-forward snapshot cannot drop another lane handover line
 ok - stale proven records replay line bytes, preserve other objects, leave worker intact, and pass cleanup proof
 ok - replay refuses lost handover lines, other task objects and real content, naming the loss
-note: replayed fm/local-task at 4f24cbce1ee1697379c8bfe27889034d76c51a4b, preserving records from main and entry from recorded done head 3daddc0aae52b56eb881f053d84624f812a8d1d2
+note: replayed fm/local-task at e6b5509ff252ff6f2a9cd507a4807a7f5d40bad9, preserving records from main and entry from recorded done head c061ff7a8faea567053262b0c51f0faa123bddae
 ok - configured paths replay; malformed JSON, duplicate ids, own-entry conflicts and invalid configuration refuse
 ok - newer report refreshes a rebased head whose changed paths already landed under other names
 ok - two approved tasks with the same tree cannot roll back a successful landing
@@ -60,4 +60,5 @@ ok - a re-application that deletes a path main has replaces the head, then lands
 ok - a stampless record, a task with no head, or a report whose content main already has never takes a re-application
 ok - every refused landing in this suite left its task record byte-identical
 FM_TEST_COMPLETE
-bash tests/fm-merge-local.test.sh  135.72s user 180.36s system 72% cpu 7:17.70 total
+bash tests/fm-merge-local.test.sh > $E/fm-merge-local.test.log 2>&1  188.33s user 277.52s system 56% cpu 13:39.38 total
+exit=0
