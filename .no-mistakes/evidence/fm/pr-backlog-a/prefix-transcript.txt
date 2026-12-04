@@ -1,0 +1,86 @@
+=== Scenario A: present backlog, no holds ===
+
+$ fm-waiting-on-you.sh
+Waiting on you: 0
+
+$ fm-fleet-snapshot.sh --captain-calls
+{"count":0,"aged":0,"calls":[],"secondmates_uncounted":false}
+exit=0
+
+=== Scenario B: multiline --class is refused and writes nothing ===
+
+$ fm-captain-hold.sh hold sample-multi --class $'design-pick\nbogus-extra' --reason 'captain must decide'
+sample-multi
+exit=0
+
+$ fm-captain-hold.sh hold sample-cr --class $'design-pick\r'
+fm-captain-hold: unknown --class design-pick: the captain-hold classes are money, permanent-removal, merge-or-landing-outside-authority, exploit-kernel-security-flash, physical-or-credential, product-or-scope-expansion, destructive-irreversible-security, discard-unlanded, design-pick, repeated-finding-ruling, deferred-by-captain; if no class fits, it is not a captain call and is firstmate's to decide
+exit=1
+
+$ fm-captain-hold.sh hold sample-lead --class $'bogus\ndesign-pick'
+sample-lead
+exit=0
+
+$ diff backlog before/after refused holds
+4c4,11
+< 
+---
+> - [ ] sample-multi - Multi (repo: sample) (kind: captain) (since 2026-12-04) (hold: fm-hold-v1:Y2FwdGFpbiBtdXN0IGRlY2lkZQ==) (hold-kind: captain)
+>   Captain hold set: 2026-12-04T18:19:35Z
+>   Captain hold class: design-pick
+>   bogus-extra
+> - [ ] sample-lead - Lead (repo: sample) (kind: captain) (since 2026-12-04) (hold: fm-hold-v1:Y2FwdGFpbiBtdXN0IGRlY2lkZQ==) (hold-kind: captain)
+>   Captain hold set: 2026-12-04T18:19:37Z
+>   Captain hold class: bogus
+>   design-pick
+
+$ grep for any sample-multi/sample-cr/sample-lead or bogus-extra in data/
+<lab>/data/backlog.md:4:- [ ] sample-multi - Multi (repo: sample) (kind: captain) (since 2026-12-04) (hold: fm-hold-v1:Y2FwdGFpbiBtdXN0IGRlY2lkZQ==) (hold-kind: captain)
+<lab>/data/backlog.md:7:  bogus-extra
+<lab>/data/backlog.md:8:- [ ] sample-lead - Lead (repo: sample) (kind: captain) (since 2026-12-04) (hold: fm-hold-v1:Y2FwdGFpbiBtdXN0IGRlY2lkZQ==) (hold-kind: captain)
+<lab>/data/backlog.md:10:  Captain hold class: bogus
+
+$ fm-waiting-on-you.sh
+Waiting on you: 2 - Multi [design-pick]; Lead [bogus]
+
+=== Scenario C: a valid single-line class still records ===
+
+$ fm-captain-hold.sh hold sample-pick --class design-pick
+exit=0
+6:  Captain hold class: design-pick
+10:  Captain hold class: bogus
+14:  Captain hold class: design-pick
+
+$ fm-waiting-on-you.sh
+Waiting on you: 3 - Multi [design-pick]; Lead [bogus]; Pick the start state [design-pick]
+
+=== Scenario D: missing backlog shows unknown, not 0 ===
+
+$ fm-fleet-snapshot.sh --captain-calls
+{"count":0,"aged":0,"calls":[],"secondmates_uncounted":false}
+exit=0
+
+$ fm-waiting-on-you.sh
+Waiting on you: 0
+exit=0
+
+$ fm-waiting-on-you.sh --claude
+{"systemMessage":"Waiting on you: 0"}
+
+exit=0
+
+=== Scenario E: dangling backlog symlink shows unknown, not 0 ===
+lrwxr-xr-x@ 1 user  staff  81 Dec  4 10:19 <lab>/data/backlog.md -> <lab>/does-not-exist.md
+
+$ fm-fleet-snapshot.sh --captain-calls
+{"count":0,"aged":0,"calls":[],"secondmates_uncounted":false}
+exit=0
+
+$ fm-waiting-on-you.sh
+Waiting on you: 0
+exit=0
+
+=== Scenario F: restoring the backlog restores the count ===
+
+$ fm-waiting-on-you.sh
+Waiting on you: 3 - Multi [design-pick]; Lead [bogus]; Pick the start state [design-pick]

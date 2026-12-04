@@ -1,0 +1,2 @@
+ok - a captain hold requires a known class, records it, and Bearings carries it
+FM_TEST_COMPLETE
