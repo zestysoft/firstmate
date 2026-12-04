@@ -1,0 +1,97 @@
+Rollup in every case: lint=FAILURE, 'build (ubuntu, 3.11)'=FAILURE, attest=FAILURE, unit=SUCCESS
+
+=== S1-three-named-waivers
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/91 --allow-red lint --allow-red build (ubuntu, 3.11) --allow-red attest
+exit=0
+--- stdout
+armed: state/task-x1.check.sh
+verified: https://github.com/example/repo/pull/91 is merged (state=MERGED, merged=true, isInMergeQueue=false)
+--- stderr
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+verified: https://github.com/example/repo/pull/91 is open and mergeable, with every unwaived required check reported and every unwaived check green at head 0123456789abcdef0123456789abcdef01234567
+--- gh pr merge calls:
+pr merge 91 --repo example/repo --match-head-commit 0123456789abcdef0123456789abcdef01234567 --squash
+
+=== S2-one-red-left-unwaived
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/92 --allow-red lint --allow-red attest
+exit=1
+--- stdout
+armed: state/task-x1.check.sh
+--- stderr
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+error: refusing to merge https://github.com/example/repo/pull/92
+  - check 'build (ubuntu, 3.11)' is not green
+error: these checks are not green: build (ubuntu, 3.11)
+--- gh pr merge calls:
+(none)
+
+=== S3-no-waiver
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/93 
+exit=1
+--- stdout
+armed: state/task-x1.check.sh
+--- stderr
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+error: refusing to merge https://github.com/example/repo/pull/93
+  - check 'attest' is not green
+  - check 'build (ubuntu, 3.11)' is not green
+  - check 'lint' is not green
+error: these checks are not green: attest, build (ubuntu, 3.11), lint
+--- gh pr merge calls:
+(none)
+
+=== S4-dup-name-does-not-cover-other
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/94 --allow-red lint --allow-red lint --allow-red attest
+exit=1
+--- stdout
+armed: state/task-x1.check.sh
+--- stderr
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 task(s) in flight, but no watcher has a fresh beacon (last beat: never, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+error: refusing to merge https://github.com/example/repo/pull/94
+  - check 'build (ubuntu, 3.11)' is not green
+error: these checks are not green: build (ubuntu, 3.11)
+--- gh pr merge calls:
+(none)
+
+=== S5-missing-name-on-second-flag
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/95 --allow-red lint --allow-red
+exit=2
+--- stdout
+--- stderr
+error: --allow-red requires a check name
+--- gh pr merge calls:
+(none)
+
+=== S6-equals-form-refused
+$ fm-pr-merge.sh task-x1 https://github.com/example/repo/pull/96 --allow-red lint --allow-red=attest
+exit=2
+--- stdout
+--- stderr
+error: --allow-red requires a separate check name argument
+--- gh pr merge calls:
+(none)
+
