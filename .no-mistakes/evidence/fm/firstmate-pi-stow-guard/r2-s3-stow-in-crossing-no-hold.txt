@@ -1,0 +1,19 @@
+### s3-stow-in-crossing-no-hold (HEAD 1cad6b88, pi 1.5.2, config: percent=50  FM_HOME=unset)
+-- set reported prompt tokens = 300
+-- prompt: hello one
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello one"}]
+-- set reported prompt tokens = 600
+-- prompt: hello two
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello two"}]
+USER_MSG [{"type":"text","text":"fm-stow-guard: context is near auto-compaction. Run the /stow skill now (full pass), then continue the turn you were in."}]
+-- prompt: /skill:stow
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"<skill name=\"stow\" location=\"/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.UaRhys/primary/.agents/skills/stow/SKILL.md\">\nReferences are relative to /priv
+-- set reported prompt tokens = 850
+-- prompt: hello three
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello three"}]
+EVENT {"type":"compaction_start","reason":"threshold"}
+EVENT {"type":"compaction_end","reason":"threshold","result":{"summary":"## Summary\nfake summary","firstKeptEntryId":"8582426e","tokensBefore":851,"estimatedTokensAfter":14522,"usage":{"input":850,"output":1,"cacheRead":0,"cacheWrite":0,"reasoning":0,"totalTokens":851,"cost":{"input":0,"output":0,"cacheR

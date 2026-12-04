@@ -1,0 +1,14 @@
+-- set reported prompt tokens = 300
+-- prompt: hello one
+USER_MSG [{"type":"text","text":"hello one"}]
+-- set reported prompt tokens = 600
+-- prompt: hello two
+USER_MSG [{"type":"text","text":"hello two"}]
+USER_MSG [{"type":"text","text":"fm-stow-guard: context is near auto-compaction. Run the /stow skill now (full pass), then continue the turn you were in."}]
+-- prompt: /skill:stow
+USER_MSG [{"type":"text","text":"<skill name=\"stow\" location=\"/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.ozWh4E/primary/.agents/skills/stow/SKILL.md\">\nReferences are relative to /priv
+-- set reported prompt tokens = 850
+-- prompt: hello three
+USER_MSG [{"type":"text","text":"hello three"}]
+EVENT {"type":"compaction_start","reason":"threshold"}
+EVENT {"type":"compaction_end","reason":"threshold","result":{"summary":"## Summary\nfake summary\n\n---\n\n**Turn Context (split turn):**\n\n## Summary\nfake summary","firstKeptEntryId":"9b3579b7","tokensBefore":851,"es

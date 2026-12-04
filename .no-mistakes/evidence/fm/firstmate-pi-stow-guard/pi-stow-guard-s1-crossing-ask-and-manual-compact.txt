@@ -1,0 +1,21 @@
+-- set reported prompt tokens = 300
+-- prompt: hello one
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello one"}]
+-- set reported prompt tokens = 600
+-- prompt: hello two
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello two"}]
+USER_MSG [{"type":"text","text":"fm-stow-guard: context is near auto-compaction. Run the /stow skill now (full pass), then continue the turn you were in."}]
+-- prompt: hello three
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello three"}]
+-- compact
+EVENT {"type":"compaction_start","reason":"manual"}
+EVENT {"type":"extension_error","extensionPath":"<runtime>","event":"send_user_message","error":"Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry."}
+EVENT {"type":"compaction_end","reason":"manual","aborted":true,"willRetry":false}
+RESPONSE {"type":"response","command":"compact","success":false,"error":"Compaction cancelled"}
+-- compact
+EVENT {"type":"compaction_start","reason":"manual"}
+EVENT {"type":"compaction_end","reason":"manual","result":{"summary":"## Summary\nfake summary\n\n---\n\n**Turn Context (split turn):**\n\n## Summary\nfake summary","firstKeptEntryId":"71198148","tokensBefore":601,"estimatedTokensAfter":4855,"usage":{"input":1200,"output":2,"cacheRead":0,"cacheWrite":0,"r
+RESPONSE {"type":"response","command":"compact","success":true,"data":{"summary":"## Summary\nfake summary\n\n---\n\n**Turn Context (split turn):**\n\n## Summary\nfake summary","firstKeptEntryId":"71198148","tokensBefore":601,"estimatedTokensAfter":4855,"usage":{"input":1200,"output":2,"cacheRead":0,"cacheWr

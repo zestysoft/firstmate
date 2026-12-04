@@ -1,0 +1,22 @@
+-- set reported prompt tokens = 300
+-- prompt: hello one
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello one"}]
+-- set reported prompt tokens = 400
+-- prompt: hello two
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello two"}]
+-- set reported prompt tokens = 850
+-- prompt: hello three
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello three"}]
+EVENT {"type":"compaction_start","reason":"threshold"}
+EVENT {"type":"compaction_end","reason":"threshold","aborted":true,"willRetry":false}
+USER_MSG [{"type":"text","text":"fm-stow-guard: compaction is held once so you can stow first. Run the /stow skill now (full pass); compaction proceeds after it."}]
+EVENT {"type":"compaction_start","reason":"threshold"}
+EVENT {"type":"compaction_end","reason":"threshold","result":{"summary":"## Summary\nfake summary\n\n---\n\n**Turn Context (split turn):**\n\n## Summary\nfake summary","firstKeptEntryId":"04101aea","tokensBefore":851,"estimatedTokensAfter":4855,"usage":{"input":1700,"output":2,"cacheRead":0,"cacheWrite":0
+-- prompt: hello four
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello four"}]
+EVENT {"type":"compaction_start","reason":"threshold"}
+EVENT {"type":"compaction_end","reason":"threshold","result":{"summary":"## Summary\nfake summary\n\n---\n\n**Turn Context (split turn):**\n\n## Summary\nfake summary","firstKeptEntryId":"2baec0fc","tokensBefore":851,"estimatedTokensAfter":4855,"usage":{"input":1700,"output":2,"cacheRead":0,"cacheWrite":0

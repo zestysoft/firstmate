@@ -1,0 +1,18 @@
+### s6-rearm-after-drop (HEAD 1cad6b88, pi 1.5.2, config: percent=50  FM_HOME=unset)
+-- set reported prompt tokens = 600
+-- prompt: hello one
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello one"}]
+USER_MSG [{"type":"text","text":"fm-stow-guard: context is near auto-compaction. Run the /stow skill now (full pass), then continue the turn you were in."}]
+-- prompt: hello two
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello two"}]
+-- set reported prompt tokens = 200
+-- prompt: hello three
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello three"}]
+-- set reported prompt tokens = 600
+-- prompt: hello four
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello four"}]
+USER_MSG [{"type":"text","text":"fm-stow-guard: context is near auto-compaction. Run the /stow skill now (full pass), then continue the turn you were in."}]

@@ -1,0 +1,17 @@
+### s7 secondmate home: FM_HOME=<lab>/secondmate-home, config percent=50 present in checkout; manual compact at 85%
+-- set reported prompt tokens = 300
+-- prompt: hello one
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello one"}]
+-- set reported prompt tokens = 600
+-- prompt: hello two
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello two"}]
+-- set reported prompt tokens = 850
+-- prompt: hello three
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello three"}]
+-- compact
+EVENT {"type":"compaction_start","reason":"manual"}
+EVENT {"type":"compaction_end","reason":"manual","aborted":false,"willRetry":false,"errorMessage":"Compaction failed: Nothing to compact (session too small)"}
+RESPONSE {"type":"response","command":"compact","success":false,"error":"Nothing to compact (session too small)"}

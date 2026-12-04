@@ -1,0 +1,16 @@
+### s4-hard-limit-no-hold (HEAD 1cad6b88, pi 1.5.2, config: percent=50  FM_HOME=unset)
+-- set reported prompt tokens = 300
+-- prompt: hello one
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello one"}]
+-- set reported prompt tokens = 400
+-- prompt: hello two
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello two"}]
+-- set reported prompt tokens = 950
+-- prompt: hello three
+RESPONSE {"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+USER_MSG [{"type":"text","text":"hello three"}]
+USER_MSG [{"type":"text","text":"fm-stow-guard: context is near auto-compaction. Run the /stow skill now (full pass), then continue the turn you were in."}]
+EVENT {"type":"compaction_start","reason":"threshold"}
+EVENT {"type":"compaction_end","reason":"threshold","result":{"summary":"## Summary\nfake summary\n\n---\n\n**Turn Context (split turn):**\n\n## Summary\nfake summary","firstKeptEntryId":"a663ea33","tokensBefore":951,"estimatedTokensAfter":4900,"usage":{"input":1900,"output":2,"cacheRead":0,"cacheWrite":0

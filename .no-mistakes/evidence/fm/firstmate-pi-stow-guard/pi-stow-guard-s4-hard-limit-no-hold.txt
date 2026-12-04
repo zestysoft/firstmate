@@ -1,0 +1,11 @@
+-- set reported prompt tokens = 300
+-- prompt: hello one
+USER_MSG [{"type":"text","text":"hello one"}]
+-- set reported prompt tokens = 400
+-- prompt: hello two
+USER_MSG [{"type":"text","text":"hello two"}]
+-- set reported prompt tokens = 950
+-- prompt: hello three
+USER_MSG [{"type":"text","text":"hello three"}]
+EVENT {"type":"compaction_start","reason":"threshold"}
+EVENT {"type":"compaction_end","reason":"threshold","result":{"summary":"## Summary\nfake summary\n\n---\n\n**Turn Context (split turn):**\n\n## Summary\nfake summary","firstKeptEntryId":"616b3d2b","tokensBefore":951,"es
