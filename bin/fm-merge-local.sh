@@ -3,8 +3,16 @@
 # project's default branch to local_done_head= in state/<task-id>.meta,
 # recorded when the done report was accepted by bin/fm-dod-lib.sh, whose
 # fm_dod_pin_local_done_head owns when a later report may move it. Missing or
-# malformed heads refuse. Legacy tasks with no head must report readiness again
-# before approval.
+# malformed heads refuse. A local-only record with no local_done_head= field at
+# all (one written before that field existed, or a done report the readiness
+# gate has not yet evaluated) is put through that same gate instead: the task's
+# current status line must be a stamped ship done that fm_dod_accept_ship_done
+# accepts, and the head it names (the worker copy's HEAD) must have been
+# committed at or before that stamp, so work committed after the report never
+# lands on it. That head then lands by the rules below and is recorded as
+# local_done_head= with the report's stamp only once the landing succeeds. A
+# gate refusal, an unstamped or absent done, or a later commit refuses; the
+# branch tip is never landed in place of the reported head.
 # While the default branch is still an ancestor of the recorded head, only that
 # exact commit lands and the recorded ship branch must still point at it.
 # Once the default branch has moved past the point the recorded head can
@@ -146,7 +154,47 @@ if ! fm_backlog_meta_spawn_gen_optional "$META" "$STATE"; then
   exit 1
 fi
 MERGE_EXPECTED_SPAWN_GEN=$FM_BACKLOG_META_SPAWN_GEN
-MERGE_EXPECTED_HEAD=$(fm_dod_local_done_head "$META") || {
+# MERGE_PIN_AT is the done stamp of an unrecorded report this landing records.
+MERGE_PIN_AT=
+# The head a report names when the record has none yet, then its stamp: the
+# gate must accept the current stamped done, and that head must predate it.
+merge_unrecorded_ready_head() {
+  local kind mode wt line at sha when reason
+  kind=$(fm_dod_meta_value "$META" kind)
+  mode=$(fm_dod_meta_value "$META" mode)
+  wt=$(fm_dod_meta_value "$META" worktree)
+  [ "$mode" = local-only ] || return 1
+  line=$(status_current_line "$STATE/$ID.status" "$kind" 2>/dev/null) || return 1
+  fm_dod_should_gate_ship_done "$kind" "$mode" "$line" || return 1
+  at=$(status_line_at_epoch "$line" 2>/dev/null) || at=
+  case "$at" in
+    ''|*[!0-9]*) echo "error: the done report for task $ID carries no at= stamp; report readiness again" >&2; return 1 ;;
+  esac
+  reason=$(fm_dod_accept_ship_done "$kind" "$mode" "$wt" "$(fm_dod_meta_value "$META" project)" "$line") || {
+    echo "error: readiness for task $ID was refused: $reason" >&2
+    return 1
+  }
+  sha=$(git -C "$wt" rev-parse --verify HEAD 2>/dev/null) && when=$(git -C "$wt" log -1 --format=%ct "$sha") || return 1
+  [ "$when" -le "$at" ] || {
+    echo "error: named head $sha was committed after the done report at=$at; report readiness again" >&2
+    return 1
+  }
+  printf '%s %s\n' "$sha" "$at"
+}
+# 0 while the record still holds what this landing read: the same recorded
+# head, or still no head for an unrecorded report.
+merge_recorded_head_unchanged() {
+  if [ -n "$MERGE_PIN_AT" ]; then
+    if grep -q '^local_done_head=' "$META"; then return 1; fi
+  else
+    [ "$(fm_dod_local_done_head "$META")" = "$MERGE_HEAD" ]
+  fi
+}
+if grep -q '^local_done_head=' "$META"; then
+  MERGE_EXPECTED_HEAD=$(fm_dod_local_done_head "$META")
+else
+  merge_ready=$(merge_unrecorded_ready_head) && MERGE_EXPECTED_HEAD=${merge_ready% *} && MERGE_PIN_AT=${merge_ready#* }
+fi || {
   echo "error: missing or malformed local done head for task $ID; report readiness before approval" >&2
   exit 1
 }
@@ -163,11 +211,8 @@ if [ "$FM_BACKLOG_META_SPAWN_GEN" != "$MERGE_EXPECTED_SPAWN_GEN" ]; then
   echo "error: task $ID changed incarnation while waiting to merge; refusing" >&2
   exit 1
 fi
-MERGE_HEAD=$(fm_dod_local_done_head "$META") || {
-  echo "error: missing or malformed local done head for task $ID" >&2
-  exit 1
-}
-[ "$MERGE_HEAD" = "$MERGE_EXPECTED_HEAD" ] || {
+MERGE_HEAD=$MERGE_EXPECTED_HEAD
+merge_recorded_head_unchanged || {
   echo "error: task $ID local done head changed while waiting to merge; refusing" >&2
   exit 1
 }
@@ -349,7 +394,7 @@ case "$hold_status" in
 esac
 # Recheck after the approval read. Git's ref transaction below verifies and
 # locks the worker head together with the default-branch update.
-if [ "$(fm_dod_local_done_head "$META")" != "$MERGE_HEAD" ] || ! local_head_matches; then
+if ! merge_recorded_head_unchanged || ! local_head_matches; then
   echo "error: local done head or branch changed during approval check; refusing" >&2
   exit 1
 fi
@@ -371,6 +416,10 @@ if [ "$merge_status" -ne 0 ]; then
     echo "error: local merge refused and checkout restoration failed in $PROJ" >&2
     exit 1
   }
+fi
+if [ "$merge_status" -eq 0 ] && [ -n "$MERGE_PIN_AT" ] \
+  && ! merge_pin_reason=$(fm_dod_pin_local_done_head "$STATE" "$ID" "$META" "$MERGE_HEAD" "$(cat "$META")" "$MERGE_PIN_AT" meta-locked); then
+  echo "warning: landed $MERGE_LAND, but could not record local_done_head=$MERGE_HEAD for task $ID: $merge_pin_reason" >&2
 fi
 fm_lock_release "$MERGE_META_LOCK" || true
 MERGE_META_LOCK=

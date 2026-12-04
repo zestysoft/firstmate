@@ -2058,7 +2058,80 @@ test_per_task_records_replace_monolithic_index() {
   pass 'per-task records land when the line dropped an untouched monolithic index, and a branch edit of it still refuses'
 }
 
-fm_test_run test_per_task_records_replace_monolithic_index test_project_record_directory test_project_record_directory_refusals test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \
+# A record with no local_done_head= field (written before that field existed,
+# or a done report the readiness gate never evaluated) carries readiness only
+# as the stamped done line in the status log. Landing puts that line through
+# the readiness gate and lands exactly the reported head, which must predate
+# the stamp; it records that head and stamp only once the landing succeeds. A
+# refused report never lands the branch tip and leaves the record untouched.
+unpinned_done() {  # <at-epoch>
+  printf 'done [at=%s]: ready in branch fm/local-task\n' "$1" > "$HOME_DIR/state/local-task.status"
+}
+unpinned_case() {  # <name> <commit-epoch>: X committed at that time
+  make_case "$1"
+  GIT_COMMITTER_DATE="@$2" git -C "$WT" commit -q --amend --no-edit
+  X=$(git -C "$WT" rev-parse HEAD)
+}
+test_unpinned_readiness_goes_through_gate() {
+  local at out now
+  now=$(date +%s)
+  for at in 1780000000 "$now"; do
+    unpinned_case "unpinned-ready-$at" "$((at - 60))"
+    unpinned_done "$at"
+    land >/dev/null || fail "an unpinned ready report at=$at did not land"
+    [ "$(git -C "$PROJ" rev-parse HEAD)" = "$X" ] || fail 'unpinned landing did not use the reported head'
+    [ "$(fm_dod_local_done_head "$META")" = "$X" ] || fail 'the landing did not record the reported head'
+    [ "$(fm_dod_local_done_at "$META")" = "$at" ] || fail 'the landing did not record the report stamp'
+  done
+
+  unpinned_case unpinned-no-status "$((now - 60))"
+  assert_refused
+  unpinned_case unpinned-not-done "$((now - 60))"
+  printf 'working [at=%s]: busy\n' "$now" > "$HOME_DIR/state/local-task.status"
+  assert_refused
+  unpinned_case unpinned-unstamped "$((now - 60))"
+  printf 'done: ready in branch fm/local-task\n' > "$HOME_DIR/state/local-task.status"
+  assert_refused
+  # A present but malformed head field is never re-derived from the status log.
+  unpinned_case unpinned-malformed "$((now - 60))"
+  unpinned_done "$now"
+  printf 'local_done_head=%s\n' "${X:0:8}" >> "$META"
+  assert_refused
+  # Reported on X, then Y was committed on the branch: Y was never reported.
+  unpinned_case unpinned-later-commit "$((now - 120))"
+  unpinned_done "$((now - 60))"
+  GIT_COMMITTER_DATE="@$now" git -C "$WT" commit -q --allow-empty -m Y
+  out=$(land 2>&1) && fail "a commit made after the report landed: $out"
+  assert_contains "$out" 'committed after the done report' 'refusal omitted the late commit'
+  assert_refused
+  # The worker reported Y from a detached HEAD: the gate refuses it as
+  # unreachable outside the worker copy, so neither Y nor the branch tip X lands.
+  unpinned_case unpinned-gate-refused "$((now - 120))"
+  git -C "$WT" checkout -q --detach
+  GIT_COMMITTER_DATE="@$((now - 90))" git -C "$WT" commit -q --allow-empty -m Y
+  unpinned_done "$((now - 60))"
+  out=$(land 2>&1) && fail "a gate-refused report landed: $out"
+  assert_contains "$out" 'unreachable outside the worker copy' 'refusal omitted the gate reason'
+  assert_refused
+  # An accepted report for a task still held for the captain refuses, and the
+  # record stays unpinned.
+  unpinned_case unpinned-held "$((now - 120))"
+  unpinned_done "$((now - 60))"
+  cp -R "$ROOT/bin" "$CASE/toolbin"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$CASE/toolbin/fm-captain-hold.sh"
+  out=$(MERGE_SCRIPT="$CASE/toolbin/fm-merge-local.sh" land 2>&1) && fail "a held task landed: $out"
+  assert_contains "$out" 'still held for the captain' 'refusal omitted the captain hold'
+  grep -q '^local_done_' "$META" && fail 'a held landing recorded readiness'
+  MERGE_SCRIPT="$CASE/toolbin/fm-merge-local.sh" assert_refused
+  # The current shape still names its own head, whatever the status says.
+  make_case unpinned-current
+  printf 'working: busy\n' > "$HOME_DIR/state/local-task.status"
+  record_done || fail 'done head was not accepted'
+  land >/dev/null || fail 'current-shape record did not land'
+  pass 'an unpinned ready report lands its reported head and records it; no, non-done, unstamped, malformed, later-commit, gate-refused and held readiness refuse untouched'
+}
+
+fm_test_run test_unpinned_readiness_goes_through_gate test_per_task_records_replace_monolithic_index test_project_record_directory test_project_record_directory_refusals test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \
   test_identical_record_replay_losing_main_refuses test_identical_replay_preserving_main_is_ready test_identical_record_replay_requires_newer_report \
   test_different_record_replay_keeps_head test_identical_record_replay_missing_heads_refuse \
   test_fast_forward_index_shapes_preserve_other_lanes test_record_index_shapes_preserve_other_lanes test_record_index_shapes_refuse_bad_entries test_record_replay_freeform_markdown test_record_replay_branch_race_refuses test_string_only_manifest_index_lands test_new_shared_files_fast_forward test_record_replay_preserves_new_line_only_index test_fast_forward_record_loss_refuses test_stale_record_replay_lands_and_contains test_record_replay_refuses_lost_lines_and_objects \
