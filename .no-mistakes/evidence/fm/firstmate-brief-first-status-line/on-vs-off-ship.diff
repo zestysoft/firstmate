@@ -1,0 +1,6 @@
+1a2
+> Once the Setup isolation check passes, your first action is to append a `working:` status line with the rule 4 command under Rules, then run the numbered Setup steps and begin the first unit of work in the same turn; ending this opening turn with no work product is a stall, not a finish.
+22c23
+< 1. First action: create your branch: `git checkout -b fm/off-ship --`
+---
+> 1. Create your branch: `git checkout -b fm/off-ship --`

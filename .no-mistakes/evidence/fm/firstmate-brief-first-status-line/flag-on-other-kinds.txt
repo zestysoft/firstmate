@@ -1,0 +1,4 @@
+mode direct-PR rc=0 firstaction=1 line2=Once the Setup isolation check passes, your first action is 
+mode local-only rc=0 firstaction=1 line2=Once the Setup isolation check passes, your first action is 
+herdr-lab rc=0 firstaction=1 line2=Once the Setup isolation check passes, your first action is 
+secondmate rc=0 stall-line-count=0
