@@ -60,6 +60,10 @@ screen() {
     modal)
       printf '  Update available · 0.167.2 → 0.174.0\n\n› 1. Update now (runs the installer)\n  2. Skip\n  3. Skip until next version\n'
       ;;
+    signin)
+      # Real capture of codex's welcome/sign-in onboarding screen (no banner).
+      printf "  Welcome to Codex, OpenAI's command-line coding agent\n\n  Choose how you want to use Codex.\n\n> 1. Sign in with ChatGPT\n     Usage included with Plus, Pro, Business, and Enterprise plans\n\n  2. Sign in with Device Code\n     Sign in from another device with a one-time code\n\n  3. Sign in another way\n     Use an API key or another provider\n\n  Press enter to continue\n"
+      ;;
     shell-died)
       printf 'zsh: command not found: codex\n❯ \n'
       ;;
@@ -71,7 +75,7 @@ cursor_row() {
     idle-forever|idle-until-pointer) printf '2\n' ;;
     working) printf '6\n' ;;
     finished-fast) printf '7\n' ;;
-    modal) printf '2\n' ;;
+    modal|signin) printf '2\n' ;;
     shell-died) printf '1\n' ;;
     shell-after-codex) printf '3\n' ;;
     *) printf '0\n' ;;
@@ -241,6 +245,20 @@ test_a_startup_dialog_is_never_typed_into() {
   pass "an unprovable pane (startup dialog) receives no keys"
 }
 
+test_the_sign_in_screen_refuses_the_spawn_without_typing() {
+  local baseline
+  run_case signin-baseline working
+  baseline=$(enter_count)
+  run_case signin signin
+  [ "$RC" -ne 0 ] || fail "a worker parked on the sign-in screen must refuse the spawn: $OUT"
+  grep -Fq "welcome/sign-in screen" <<<"$OUT" || fail "the refusal did not name the sign-in screen: $OUT"
+  grep -Fq "spawned $CASE_ID" <<<"$OUT" && fail "the spawn reported success on the sign-in screen: $OUT"
+  [ "$(pointer_count)" = 0 ] || fail "a pointer was typed into the sign-in screen"
+  [ "$(enter_count)" = "$baseline" ] || fail "Enter was sent to the sign-in screen"
+  sed -E 's/ \[at=[0-9]+\]//' "$HOME_DIR/state/$CASE_ID.status" | grep -Fq "failed: codex is parked on its welcome/sign-in screen" || fail "no failed status line recorded"
+  pass "the codex sign-in screen refuses the spawn loudly and receives no keys"
+}
+
 test_a_launch_that_died_to_a_shell_prompt_is_never_typed_into() {
   run_case shell shell-died
   [ "$(pointer_count)" = 0 ] || fail "a pointer was typed into a bare shell prompt"
@@ -288,6 +306,7 @@ fm_test_run \
   test_a_dropped_brief_is_recovered_under_any_codex_placeholder \
   test_a_brief_dropped_twice_refuses_the_spawn_after_exactly_one_retry \
   test_a_startup_dialog_is_never_typed_into \
+  test_the_sign_in_screen_refuses_the_spawn_without_typing \
   test_a_launch_that_died_to_a_shell_prompt_is_never_typed_into \
   test_a_blank_capture_is_inconclusive_and_does_not_block_the_spawn \
   test_a_raw_launch_command_is_not_gated \
