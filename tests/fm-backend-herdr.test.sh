@@ -851,8 +851,11 @@ test_registered_agent_with_an_unreadable_process_view_is_unknown() {
     '{"result":{"type":"pane_process_info","process_info":{"pane_id":"w9:p9","shell_pid":4242,"foreground_process_group_id":4242,"foreground_processes":[{"pid":4242,"name":"zsh","argv0":"zsh"}]}}}')
   [ "$out" = "unknown unreadable refused" ] \
     || fail "a process view for a different pane must read unknown/unreadable, got '$out'"
+  # The shell pid must be absent from the process table. 99999999 is above the
+  # pid ceiling on Linux (pid_max <= 4194304) and macOS (99999), so no live
+  # process can hold it; a small literal like 4242 is a real pid on a busy host.
   out=$(stale_registration_case unreadable-no-foreground idle \
-    '{"result":{"type":"pane_process_info","process_info":{"pane_id":"w1:p2","shell_pid":4242,"foreground_process_group_id":4242,"foreground_processes":[]}}}')
+    '{"result":{"type":"pane_process_info","process_info":{"pane_id":"w1:p2","shell_pid":99999999,"foreground_process_group_id":99999999,"foreground_processes":[]}}}')
   [ "$out" = "unknown unreadable refused" ] \
     || fail "an empty foreground list must read unknown/unreadable, got '$out'"
   pass "herdr stale registration: an unreadable process view refuses instead of guessing either way"
