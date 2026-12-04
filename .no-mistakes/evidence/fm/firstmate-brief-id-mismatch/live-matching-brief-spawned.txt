@@ -1,0 +1,9 @@
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.ZPGdKw
+spawning task perfect-throw: Make the perfect throw land a ball
+brief intent: Make the perfect throw land a ball
+spawned perfect-throw harness=codex kind=scout window=primary:fm-perfect-throw worktree=~/.treehouse/handset-a7286b/1/handset
+SPAWN_EXIT=0
+home-summary.json	perfect-throw.git-hooks	perfect-throw.meta
+0: bash* (1 panes) [80x24] [layout b25d,80x24,0,0,0] @0 (active)
+1: fm-perfect-throw (1 panes) [80x24] [layout b25e,80x24,0,0,1] @1
+agent-1% 

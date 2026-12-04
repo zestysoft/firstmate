@@ -1,0 +1,4 @@
+ok - a copied brief carrying another task id is refused and launches nothing
+ok - a copied brief carrying another task id is refused and launches nothing
+ok - a matching brief spawns and prints the task id and title
+# all fm-spawn-brief-identity tests passed

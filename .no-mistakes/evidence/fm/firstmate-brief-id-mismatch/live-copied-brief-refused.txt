@@ -1,0 +1,5 @@
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.ZPGdKw
+error: brief/task id mismatch: spawning task buddy-care but /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.ZPGdKw/data/buddy-care/brief.md reports to task accessory-spin; it was probably copied from another task's brief; re-scaffold it with bin/fm-brief.sh for buddy-care and re-fill it. Nothing was launched
+SPAWN_EXIT=1
+0: bash* (1 panes) [80x24] [layout b25d,80x24,0,0,0] @0 (active)
+agent-1% 
