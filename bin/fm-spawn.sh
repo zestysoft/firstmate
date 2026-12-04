@@ -6005,7 +6005,8 @@ opencode2_wait_for_delivery() {
 # repo's codex composer classifier and the banner, not on a live codex check
 # here; a launch that died to a bare shell prompt (no banner, or a shell `❯`
 # below the banner) is never typed into. Anything else - a modal, a blank or
-# unreadable capture, a busy turn - is inconclusive and proceeds exactly as
+# unreadable capture, a busy turn - is inconclusive (except codex's welcome/sign-in
+# screen, which refuses the spawn without a keystroke) and proceeds exactly as
 # before, because `empty` is the one verdict that authorizes typing into the
 # session and a modal must never receive that Enter. The one recovery is the
 # kimi/rovo brief pointer typed into the proven-idle composer, once; a second
@@ -6043,8 +6044,20 @@ codex_pickup_evidence() { # <plain-pane-capture>
   return 1
 }
 
+# codex_signin_screen <plain-pane-capture>: codex's welcome/sign-in onboarding
+# screen, which a worker can land on even with a logged-in machine. It carries
+# no `>_ OpenAI Codex` banner, so it is identified by its own two lines with the
+# banner absent; a session transcript (which sits under the banner) that quotes
+# both lines never trips the refusal.
+# The gate never types into or dismisses it and never touches credentials.
+codex_signin_screen() {
+  printf '%s\n' "$1" | grep -Fq '>_ OpenAI Codex' && return 1
+  printf '%s\n' "$1" | grep -Fq "Welcome to Codex, OpenAI's command-line coding agent" || return 1
+  printf '%s\n' "$1" | grep -Fq 'Sign in with ChatGPT'
+}
+
 # codex_wait_for_pickup [pointer-proves]: 0 = picked up or inconclusive,
-# 2 = proven idle with the brief never consumed. With pointer-proves, the typed
+# 3 = parked on codex's sign-in screen, 2 = proven idle with the brief never consumed. With pointer-proves, the typed
 # recovery pointer showing in the pane also counts as pickup.
 codex_wait_for_pickup() {
   local pane i=0 idle=0
@@ -6057,6 +6070,7 @@ codex_wait_for_pickup() {
     if [ "$i" -eq 0 ] && [ -z "${pane//[[:space:]]/}" ]; then
       return 0
     fi
+    codex_signin_screen "$pane" && return 3
     codex_pickup_evidence "$pane" && return 0
     if [ "${1:-}" = pointer-proves ] && printf '%s\n' "$pane" | grep -Fq 'Read the brief at'; then
       return 0
@@ -8394,6 +8408,10 @@ if [ "$HARNESS" = codex ] && [ "$RAW_LAUNCH" -eq 0 ] && [ "$BACKEND" != t3code ]
   CODEX_STATUS_BASE=$(codex_status_lines)
   codex_pickup_rc=0
   codex_wait_for_pickup || codex_pickup_rc=$?
+  if [ "$codex_pickup_rc" -eq 3 ]; then
+    codex_spawn_fail "codex is parked on its welcome/sign-in screen and cannot take its brief or be steered; nothing was typed into it (codex login status only checks that auth.json exists; a revoked or stale login shows this screen, so re-run codex login)"
+    exit 1
+  fi
   if [ "$codex_pickup_rc" -eq 2 ]; then
     # Proven idle composer, brief never consumed: type the kimi/rovo pointer
     # once, then require positive proof. One retry only.
@@ -8408,6 +8426,10 @@ if [ "$HARNESS" = codex ] && [ "$RAW_LAUNCH" -eq 0 ] && [ "$BACKEND" != t3code ]
     fi
     codex_pickup_rc=0
     codex_wait_for_pickup pointer-proves || codex_pickup_rc=$?
+    if [ "$codex_pickup_rc" -eq 3 ]; then
+      codex_spawn_fail "codex is parked on its welcome/sign-in screen and cannot take its brief or be steered; nothing was typed into it (codex login status only checks that auth.json exists; a revoked or stale login shows this screen, so re-run codex login)"
+      exit 1
+    fi
     if [ "$codex_pickup_rc" -eq 2 ]; then
       codex_spawn_fail "codex stayed at its idle prompt after its brief was delivered a second time"
       exit 1
