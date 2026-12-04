@@ -1,0 +1,11 @@
+1..1
+main=2803ce8a92ce9ae2fbdec431511514b3a0718405 branch=82633ae4790143ba4d92731dd9762a8df47e0326
+commits main..branch: 1
+tasks.json bytes main=192 branch=192 identical=yes
+--- bin/fm-merge-local.sh local-task ---
+merged fm/local-task into local main (2803ce8a92ce9ae2fbdec431511514b3a0718405 -> 82633ae) in /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-merge-local.bbW6ru/transcript/project
+exit=0
+main now=82633ae4790143ba4d92731dd9762a8df47e0326 (expected 82633ae4790143ba4d92731dd9762a8df47e0326)
+tasks.json blob after=270302ec52d5e136657dec7b2a71b45ab94a99c8 before=270302ec52d5e136657dec7b2a71b45ab94a99c8
+ok - transcript
+FM_TEST_COMPLETE

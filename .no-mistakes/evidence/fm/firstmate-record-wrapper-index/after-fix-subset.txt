@@ -1,0 +1,9 @@
+1..7
+ok - a manifest index of only string values lands unchanged; two task arrays still refuse
+ok - keyed objects and plain arrays append or replace by task name, preserving every other byte and proving containment
+ok - both task-index shapes refuse foreign loss, rewriting, malformed entries, duplicate task names and conflicting own entries with reasons
+ok - both index shapes allow approved own-entry fast-forwards and refuse foreign loss or malformed records
+ok - a configured index absent in the task base and head preserves the line file byte-for-byte
+ok - stale proven records replay line bytes, preserve other objects, leave worker intact, and pass cleanup proof
+ok - replay refuses lost handover lines, other task objects and real content, naming the loss
+FM_TEST_COMPLETE

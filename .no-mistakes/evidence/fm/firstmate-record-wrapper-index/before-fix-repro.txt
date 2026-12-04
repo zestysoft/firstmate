@@ -1,0 +1,4 @@
+1..1
+not ok - unchanged string-only manifest index refused: REFUSED: record replay: orchestrator/tasks.json: task index record values must be objects, or a wrapper must have exactly one task array
+comparison: recorded readiness 373abd136b2a12003c787940c16207f1926f6441; branch fm/local-task at 373abd136b2a12003c787940c16207f1926f6441; local line main at 489e029754bb7d955d9c19f8b960d57d1a4f7da4; evaluated landing 373abd136b2a12003c787940c16207f1926f6441.
+Resolve the refusal above, reconcile a fresh stamped readiness report with fm-crew-state.sh, and retry after configured approval; retain the branch meanwhile.
