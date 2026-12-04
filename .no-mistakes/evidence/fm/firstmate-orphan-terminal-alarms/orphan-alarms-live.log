@@ -1,0 +1,37 @@
+herdr: herdr 0.9.5; lab session: fm-lab-orphan-48726; lab home: /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.8naGoQ
+watcher STATE=/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.8naGoQ/state CONFIG=/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.8naGoQ/config
+panes: w1:p2 w1:p3 w1:p4
+
+== S2: flag ON, task torn down while wait open -> leftover edge is only logged
+{run-worktree}/bin/backends/herdr.sh: line 4078: printf: write error: Broken pipe
+{run-worktree}/bin/backends/herdr.sh: line 4079: printf: write error: Broken pipe
+  wake-queue:
+  wakes:
+  triage log:
+    [2026-12-04T04:16:53-0800] absorbed push blocked (leftover endpoint, no task record): fm-lab-orphan-48726:w1:p2
+  dedupe markers: .herdr-escalated-fm-lab-orphan-48726_w1_p2 
+PASS - S2 flag on: retired endpoint edge from real herdr logged+committed, no stall, no wake
+
+== S3: flag ON, live task -> blocked edge still stalls
+{run-worktree}/bin/backends/herdr.sh: line 4078: printf: write error: Broken pipe
+{run-worktree}/bin/backends/herdr.sh: line 4079: printf: write error: Broken pipe
+  wake-queue:
+    1796386616	1	stale	fm-lab-orphan-48726:w1:p3	stale: fm-lab-orphan-48726:w1:p3 (herdr: agent blocked - waiting on human, escalated immediately, not via wedge timer)
+  wakes:
+    stale: fm-lab-orphan-48726:w1:p3 (herdr: agent blocked - waiting on human, escalated immediately, not via wedge timer)
+  triage log:
+  dedupe markers: .herdr-escalated-fm-lab-orphan-48726_w1_p3 
+PASS - S3 flag on: live task blocked edge still raises stale wake
+
+== S4: flag OFF (default), task torn down while wait open -> stall as before
+{run-worktree}/bin/backends/herdr.sh: line 4078: printf: write error: Broken pipe
+{run-worktree}/bin/backends/herdr.sh: line 4079: printf: write error: Broken pipe
+  wake-queue:
+    1796386618	1	stale	fm-lab-orphan-48726:w1:p4	stale: fm-lab-orphan-48726:w1:p4 (herdr: agent blocked - waiting on human, escalated immediately, not via wedge timer)
+  wakes:
+    stale: fm-lab-orphan-48726:w1:p4 (herdr: agent blocked - waiting on human, escalated immediately, not via wedge timer)
+  triage log:
+  dedupe markers: .herdr-escalated-fm-lab-orphan-48726_w1_p4 
+PASS - S4 flag off: same retired-endpoint edge raises the stall unchanged
+
+overall: PASS
