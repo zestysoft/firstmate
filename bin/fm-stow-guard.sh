@@ -8,9 +8,14 @@
 #
 # With the file present, defaults are 300000 context tokens and 24 hours since
 # the newest /stow this hook has seen. Optional lines are tokens=<n> and
-# hours=<n>. Blank lines and lines starting with # are ignored. An unusable
-# value keeps its default. An hour above 87600 or a token count above
+# hours=<n>, and percent=<1-99>, a share of the model window that only the Pi
+# extension uses (a Claude transcript carries no window size). Blank lines and
+# lines starting with # are ignored. An unusable value keeps its default. An hour above 87600 or a token count above
 # 100000000 is unusable, so the shell comparison stays inside integer range.
+# --pi-config prints the resulting gate as JSON for .pi/extensions/fm-primary-stow-guard.ts,
+# with last_stow from state/.stow-guard.json, starting that clock when it is
+# unset. --pi-stow records a Pi /stow there as last_stow, so both harnesses
+# share one age clock that survives session restarts.
 # FM_STOW_CONTEXT_TOKENS and FM_STOW_MAX_AGE_HOURS override those two lines
 # when they are usable integers. FM_STOW_GUARD_NOW overrides the clock for tests.
 #
@@ -48,17 +53,112 @@ CONFIG="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}"
 # shellcheck source=bin/fm-primary-scope-lib.sh
 . "$SCRIPT_DIR/fm-primary-scope-lib.sh" || exit 0
 
+# stow_read_config sets threshold, hours, and percent from config/stow-guard
+# and the env overrides. percent stays empty unless a usable percent= line
+# names 1-99; tokens_explicit is 1 only when a usable tokens= line or
+# FM_STOW_CONTEXT_TOKENS set the token line. The Pi extension reads this same
+# result through --pi-config rather than parsing the file a second time.
+stow_read_config() {
+  tokens_explicit=0
+  percent=
+  threshold=300000
+  hours=24
+  line='' key='' value=''
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      ''|'#'*) continue ;;
+    esac
+    key=${line%%=*}
+    value=${line#*=}
+    case "$value" in
+      ''|*[!0-9]*|0*) continue ;;
+    esac
+    case "$key" in
+      tokens) threshold=$value; tokens_explicit=1 ;;
+      hours) hours=$value ;;
+      percent) [ "${#value}" -le 2 ] && [ "$value" -le 99 ] && percent=$value ;;
+    esac
+  done < "$CONFIG/stow-guard"
+
+  if [ -n "${FM_STOW_CONTEXT_TOKENS:-}" ]; then
+    case "$FM_STOW_CONTEXT_TOKENS" in
+      ''|*[!0-9]*|0*) ;;
+      *) threshold=$FM_STOW_CONTEXT_TOKENS; tokens_explicit=1 ;;
+    esac
+  fi
+  if [ -n "${FM_STOW_MAX_AGE_HOURS:-}" ]; then
+    case "$FM_STOW_MAX_AGE_HOURS" in
+      ''|*[!0-9]*|0*) ;;
+      *) hours=$FM_STOW_MAX_AGE_HOURS ;;
+    esac
+  fi
+  # Reject an over-long digit string before the shell compares it. A value past
+  # these widths is already above the caps below, and an unbounded integer would
+  # overflow the later arithmetic.
+  if [ "${#threshold}" -gt 9 ] || [ "$threshold" -gt 100000000 ]; then
+    threshold=300000
+  fi
+  if [ "${#hours}" -gt 5 ] || [ "$hours" -gt 87600 ]; then
+    hours=24
+  fi
+}
+
+# stow_write_last_stow <epoch> sets last_stow in state/.stow-guard.json and
+# keeps the record's other fields.
+stow_write_last_stow() {
+  local state_path="$STATE/.stow-guard.json" current='' tmp
+  if [ -f "$state_path" ]; then
+    current=$(jq -c 'if type == "object" then . else {} end' "$state_path" 2>/dev/null || true)
+  fi
+  [ -n "$current" ] || current='{}'
+  tmp=$(mktemp "$STATE/.stow-guard.json.XXXXXX") || return 1
+  if ! jq -c --argjson t "$1" '.last_stow = $t' <<<"$current" > "$tmp" \
+    || ! mv -f "$tmp" "$state_path"; then
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
 usage() {
   cat <<'EOF'
-usage: fm-stow-guard.sh
+usage: fm-stow-guard.sh [--pi-config | --pi-stow]
 
 Claude Stop hook. Reads the hook payload on stdin.
+--pi-config prints the enabled gate as one JSON line for the Pi extension.
+--pi-stow records a Pi /stow as the newest stow.
 Create config/stow-guard to enable it. See the script header.
 EOF
 }
 
 case "${1:-}" in
   -h|--help) usage; exit 0 ;;
+  --pi-config|--pi-stow)
+    # The Pi extension's read of the same gate and age clock. --pi-config
+    # prints one JSON line when the guard is on for this primary home, and
+    # nothing otherwise.
+    command -v jq >/dev/null 2>&1 || exit 0
+    fm_primary_scope_matches "$FM_ROOT" "$STATE" || exit 0
+    fm_root_is_secondmate_home "$FM_ROOT" && exit 0
+    [ -f "$CONFIG/stow-guard" ] || exit 0
+    now=${FM_STOW_GUARD_NOW:-$(date +%s)}
+    case "$now" in
+      ''|*[!0-9]*) exit 0 ;;
+    esac
+    if [ "$1" = --pi-stow ]; then
+      stow_write_last_stow "$now" || true
+      exit 0
+    fi
+    stow_read_config
+    last_stow=$(jq -r '.last_stow // empty' "$STATE/.stow-guard.json" 2>/dev/null || true)
+    case "$last_stow" in
+      ''|*[!0-9]*) last_stow=$now; stow_write_last_stow "$now" || true ;;
+    esac
+    jq -nc --argjson tokens "$threshold" --argjson explicit "$tokens_explicit" \
+      --arg percent "$percent" --argjson hours "$hours" --argjson last_stow "$last_stow" \
+      '{tokens: (if $explicit == 1 or $percent == "" then $tokens else null end),
+        percent: (if $percent == "" then null else ($percent | tonumber) end),
+        hours: $hours, last_stow: $last_stow}'
+    exit 0 ;;
   "") ;;
   *) usage >&2; exit 2 ;;
 esac
@@ -91,45 +191,7 @@ fm_primary_scope_matches "$FM_ROOT" "$STATE" || exit 0
 fm_root_is_secondmate_home "$FM_ROOT" && exit 0
 [ -f "$CONFIG/stow-guard" ] || exit 0
 
-threshold=300000
-hours=24
-line='' key='' value=''
-while IFS= read -r line || [ -n "$line" ]; do
-  case "$line" in
-    ''|'#'*) continue ;;
-  esac
-  key=${line%%=*}
-  value=${line#*=}
-  case "$value" in
-    ''|*[!0-9]*|0*) continue ;;
-  esac
-  case "$key" in
-    tokens) threshold=$value ;;
-    hours) hours=$value ;;
-  esac
-done < "$CONFIG/stow-guard"
-
-if [ -n "${FM_STOW_CONTEXT_TOKENS:-}" ]; then
-  case "$FM_STOW_CONTEXT_TOKENS" in
-    ''|*[!0-9]*|0*) ;;
-    *) threshold=$FM_STOW_CONTEXT_TOKENS ;;
-  esac
-fi
-if [ -n "${FM_STOW_MAX_AGE_HOURS:-}" ]; then
-  case "$FM_STOW_MAX_AGE_HOURS" in
-    ''|*[!0-9]*|0*) ;;
-    *) hours=$FM_STOW_MAX_AGE_HOURS ;;
-  esac
-fi
-# Reject an over-long digit string before the shell compares it. A value past
-# these widths is already above the caps below, and an unbounded integer would
-# overflow the later arithmetic.
-if [ "${#threshold}" -gt 9 ] || [ "$threshold" -gt 100000000 ]; then
-  threshold=300000
-fi
-if [ "${#hours}" -gt 5 ] || [ "$hours" -gt 87600 ]; then
-  hours=24
-fi
+stow_read_config
 max_age=$((hours * 3600))
 rearm_below=$((threshold * 2 / 3))
 

@@ -1534,7 +1534,7 @@ The skill text owns the marker spelling, the tick order, and the reinforcement r
 
 ## Stow guard (config/stow-guard)
 
-`config/stow-guard` is an optional local, gitignored file that asks a Claude primary to run `/stow` while there is still room before context compaction.
+`config/stow-guard` is an optional local, gitignored file that asks a Claude or Pi primary to run `/stow` while there is still room before context compaction.
 Without the file the session is unchanged.
 
 With the file present, the Claude Stop hook `bin/fm-stow-guard.sh` blocks one turn end and tells that session to run the existing `/stow` skill.
@@ -1551,6 +1551,17 @@ Optional lines are `tokens=<n>` and `hours=<n>`.
 An unusable value keeps its default.
 Remove the file to turn the ask off.
 The script header owns the transcript read, the state file, and the block message.
+
+A Pi primary gets the same ask from the tracked extension `.pi/extensions/fm-primary-stow-guard.ts`, behind the same file.
+The extension reads the gate through `bin/fm-stow-guard.sh --pi-config`, so `tokens`, `hours`, and the primary-only scope have one parser.
+The extra optional line `percent=<1-99>` sets the line as a share of the model's context window, which suits small local windows.
+A `percent` line without a `tokens` line drops the default token line; with both, crossing either one counts.
+Pi asks once per crossing at the end of a run, and re-arms below two-thirds of the line, like the Claude hook; a stow made before the crossing does not skip the ask.
+The `hours` clock is the same `last_stow` the Claude hook keeps in `state/.stow-guard.json`, so it survives Pi restarts and reloads.
+When Pi is about to compact while a stow is due and none has run in this crossing, the extension cancels that compaction once and asks for the stow first.
+It never holds a second compaction in the same crossing, and never holds one when the context is at 90 percent of the window or the usage or window size is unknown.
+A `/skill:stow` input or a read of the stow skill counts as a stow; it counts for the crossing only when the context is already past the line.
+The extension stays silent in a secondmate home, in a task worker, and outside the plain primary checkout.
 
 ## Self-update source (config/self-update-source)
 
