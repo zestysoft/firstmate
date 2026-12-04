@@ -1,0 +1,65 @@
+=== S1 switch OFF (default): rebase after main moved -> refused, record unchanged
+ready report: ACCEPTED
+recorded local_done_head: 8253de13ad (X=8253de13ad)
+worker rebased: c73274d
+ready report: REFUSED
+recorded local_done_head: 8253de13ad (X=8253de13ad)
+$ bin/fm-merge-local.sh local-task
+  error: branch fm/local-task differs from the recorded local done head; refusing
+  exit=1; main=d23ac35; lines.txt=1 2 three 4 5 6 7 
+
+=== S2 switch ON: same change rebased next to a main edit -> re-recorded, lands
+ready report: ACCEPTED
+recorded local_done_head: a886510a5e (X=a886510a5e)
+worker rebased: b5a7605
+ready report: ACCEPTED
+recorded local_done_head: b5a760582f (X=a886510a5e)
+$ bin/fm-merge-local.sh local-task
+  merged fm/local-task into local main (55dbc600a1910fbe5187fa26a1c78df1b051f547 -> b5a7605) in /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-rl.zwfsXa/on/project
+  exit=0; main=b5a7605; lines.txt=1 2 three 4 five 6 7 
+
+=== S3 switch ON: rebased tip, no fresh ready report -> lands by content equality
+ready report: ACCEPTED
+recorded local_done_head: f126acb6f2 (X=f126acb6f2)
+worker rebased: 22255f6
+$ bin/fm-merge-local.sh local-task
+  note: landed fm/local-task at 22255f6bc749600a060494fa88c777a14bd3dd63, whose tree equals recorded done head f126acb6f2828318a7186d88fb42303f809deb01 applied to main
+  merged fm/local-task into local main (5777bc5976d98e6f7ba8c1ab52c7422d2618496f -> 22255f6) in /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-rl.zwfsXa/tip/project
+  exit=0; main=22255f6; lines.txt=1 2 three 4 five 6 7 
+
+=== S4 switch ON (adversarial): rebase + whitespace-only change -> refused
+ready report: ACCEPTED
+recorded local_done_head: ac034d86dc (X=ac034d86dc)
+worker rebased: b996166
+ready report: REFUSED
+recorded local_done_head: ac034d86dc (X=ac034d86dc)
+$ bin/fm-merge-local.sh local-task
+  error: branch fm/local-task content differs from the recorded local done head applied to main; refusing
+  exit=1; main=38138ef; lines.txt=1 2 three 4 5 6 7 
+
+=== S5 switch ON (adversarial): main edits the same line -> conflicting resolution refused
+ready report: ACCEPTED
+recorded local_done_head: fa478c70d2 (X=fa478c70d2)
+worker resolved rebase: cf0afa2
+ready report: REFUSED
+recorded local_done_head: fa478c70d2 (X=fa478c70d2)
+$ bin/fm-merge-local.sh local-task
+  REFUSED: the recorded local done head conflicts with the current main; a resolved rebase is new content that needs a new readiness record and approval.
+  exit=1; main=eff2b56; lines.txt=1 2 3 4 FIVE 6 7 
+
+=== S6 switch ON (adversarial): rebase with different content -> refused
+ready report: ACCEPTED
+recorded local_done_head: 99e1bca04d (X=99e1bca04d)
+worker rebased: bac775e
+ready report: REFUSED
+recorded local_done_head: 99e1bca04d (X=99e1bca04d)
+$ bin/fm-merge-local.sh local-task
+  error: branch fm/local-task content differs from the recorded local done head applied to main; refusing
+  exit=1; main=f2ca29d; lines.txt=1 2 three 4 5 6 7 
+
+=== S0 switch OFF (default): unrebased recorded head still lands exactly as before
+ready report: ACCEPTED
+recorded local_done_head: 612f363f81 (X=612f363f81)
+$ bin/fm-merge-local.sh local-task
+  merged fm/local-task into local main (9a139903d5070d397ba933f72c665851b9261000 -> 612f363) in /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-rl.zwfsXa/plain/project
+  exit=0; main=612f363; lines.txt=1 2 3 4 five 6 7 

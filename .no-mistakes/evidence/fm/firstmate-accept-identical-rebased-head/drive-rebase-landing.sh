@@ -1,65 +1,42 @@
 #!/usr/bin/env bash
-# Live driver: real bin/fm-merge-local.sh + bin/fm-crew-state.sh against a marked
-# disposable lab home and throwaway git projects. Three local-only lanes finish together.
+# Drives the real bin/fm-merge-local.sh + fm-dod-lib.sh ready recording against
+# disposable git repos and a disposable FM_HOME. Usage: drive-rebase-landing.sh <repo-root>
 set -u
-ROOT=$1
-LAB=$(mktemp -d "${TMPDIR:-/tmp}/fm-lab.XXXXXX")
-"$ROOT/bin/fm-lab-home.sh" create "$LAB" >/dev/null || exit 1
-trap 'rm -rf "$LAB"' EXIT
-export GIT_AUTHOR_NAME=lab GIT_AUTHOR_EMAIL=lab@example.invalid GIT_COMMITTER_NAME=lab GIT_COMMITTER_EMAIL=lab@example.invalid
-export FM_HOME="$LAB"
-unset FM_ROOT_OVERRIDE FM_STATE_OVERRIDE
-. "$ROOT/bin/fm-dod-lib.sh"
-P="$LAB/projects/demo"
-git init -q -b main "$P"; echo base > "$P/README"; git -C "$P" add .; git -C "$P" commit -qm base
-mklane() { # id file content
-  git -C "$P" worktree add -q -b "fm/$1" "$LAB/wt-$1" main
-  printf '%s\n' "$3" > "$LAB/wt-$1/$2"; git -C "$LAB/wt-$1" add "$2"; git -C "$LAB/wt-$1" commit -qm "$1 work"
-  printf 'kind=ship\nmode=local-only\nbranch=fm/%s\nproject=%s\nworktree=%s\nspawn_gen=lab-1\n' "$1" "$P" "$LAB/wt-$1" > "$LAB/state/$1.meta"
-  printf 'done [at=1790000000]: ready in branch fm/%s\n' "$1" > "$LAB/state/$1.status"
-  fm_dod_accept_ship_done ship local-only "$LAB/wt-$1" "$P" "done [at=1790000000]: ready in branch fm/$1" "$LAB/state" "$1" "$LAB/state/$1.meta" >/dev/null || echo "!! done not accepted for $1"
+ROOT=$1; . "$ROOT/bin/fm-dod-lib.sh"
+T=$(mktemp -d "${TMPDIR:-/tmp}/fm-rl.XXXXXX"); trap 'rm -rf "$T"' EXIT
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+setup() { # $1 name, $2 on|off
+  C="$T/$1"; P="$C/project"; W="$C/worker"; H="$C/home"; M="$H/state/local-task.meta"
+  mkdir -p "$H/state" "$H/data" "$H/config" "$H/bin"
+  [ "$2" = on ] && : > "$H/config/local-rebase-landing"
+  printf '#!/bin/sh\nexit 0\n' > "$H/bin/fm-guard.sh"; chmod +x "$H/bin/fm-guard.sh"
+  git init -q -b main "$P"; printf '1\n2\n3\n4\n5\n6\n7\n' > "$P/lines.txt"
+  git -C "$P" add .; git -C "$P" commit -q -m init
+  git -C "$P" worktree add -q -b fm/local-task "$W"
+  printf '1\n2\n3\n4\nfive\n6\n7\n' > "$W/lines.txt"; git -C "$W" commit -q -am X
+  X=$(git -C "$W" rev-parse HEAD)
+  printf 'kind=ship\nmode=local-only\nbranch=fm/local-task\nproject=%s\nworktree=%s\nspawn_gen=g1\n' "$P" "$W" > "$M"
 }
-land() { echo "\$ bin/fm-merge-local.sh $1"; bash "$ROOT/bin/fm-merge-local.sh" "$1" 2>&1; echo "[exit $?]"; }
-head_of() { grep '^local_done_head=' "$LAB/state/$1.meta" | cut -d= -f2; }
-crew() { echo "\$ bin/fm-crew-state.sh $1"; FM_CREW_STATE_NO_FORGE=1 bash "$ROOT/bin/fm-crew-state.sh" "$1" 2>&1 | head -3; }
-show() { echo "  main=$(git -C "$P" rev-parse --short main) files: $(git -C "$P" ls-tree --name-only main | tr '\n' ' ')"; }
+ready() { FM_HOME="$H" fm_dod_accept_ship_done ship local-only "$W" "$P" 'done [at=1790000000]: ready in branch fm/local-task' "$H/state" local-task "$M" >/dev/null 2>&1 && echo "ready report: ACCEPTED" || echo "ready report: REFUSED"; echo "recorded local_done_head: $(fm_dod_local_done_head "$M" | cut -c1-10) (X=${X:0:10})"; }
+land() { echo '$ bin/fm-merge-local.sh local-task'; FM_ROOT_OVERRIDE="$H" FM_HOME="$H" FM_STATE_OVERRIDE="$H/state" bash "$ROOT/bin/fm-merge-local.sh" local-task 2>&1 | sed 's/^/  /'; echo "  exit=${PIPESTATUS[0]}; main=$(git -C "$P" rev-parse --short HEAD); lines.txt=$(tr '\n' ' ' < "$P/lines.txt")"; }
+main_edit() { printf "$1" > "$P/lines.txt"; git -C "$P" commit -q -am 'main moves'; }
+rebase() { git -C "$W" -c advice.skippedCherryPicks=false rebase -q main 2>&1 | tail -1; echo "worker rebased: $(git -C "$W" rev-parse --short HEAD)"; }
 
-echo "=== S1/S2: three lanes A,B,C finish together (each recorded done head on old main) ==="
-mklane a a.txt "lane A"; mklane b b.txt "lane B"; mklane c c.txt "lane C"
-echo "recorded: a=$(head_of a | cut -c1-8) b=$(head_of b | cut -c1-8) c=$(head_of c | cut -c1-8)"
-land a; show
-echo "--- B not rebased yet: still refused with the rebase hint"
-land b; show
-echo "--- B rebases onto main (identical content), C also rebases onto main now"
-git -C "$LAB/wt-b" rebase -q main; git -C "$LAB/wt-c" rebase -q main
-echo "B rebased head=$(git -C "$LAB/wt-b" rev-parse --short HEAD)"
-echo "--- S5 readiness gate view between rebase and landing:"
-crew b
-land b; show; echo "B record now: $(head_of b | cut -c1-8)"
-echo "--- S3: C rebased onto A only; B landed since. C retries:"
-land c; show; echo "C record still: $(head_of c | cut -c1-8)"
-git -C "$LAB/wt-c" rebase -q main; echo "C rebased again head=$(git -C "$LAB/wt-c" rev-parse --short HEAD)"
-land c; show; echo "C record now: $(head_of c | cut -c1-8)"
-for f in a b c; do echo "  main:$f.txt = $(git -C "$P" show main:$f.txt)"; done
-echo "  checkout clean: [$(git -C "$P" status --porcelain)]"
-
-echo "=== S4 adversarial: rebased lane smuggles different content ==="
-mklane d d.txt "lane D approved"; mklane e e.txt "lane E"; land e >/dev/null
-git -C "$LAB/wt-d" rebase -q main
-printf 'lane D EDITED after approval\n' > "$LAB/wt-d/d.txt"; git -C "$LAB/wt-d" commit -qa --amend -m "d work"
-before=$(git -C "$P" rev-parse --short main); rec=$(head_of d)
-land d; show; echo "main unchanged: $([ "$before" = "$(git -C "$P" rev-parse --short main)" ] && echo yes || echo NO)  record unchanged: $([ "$rec" = "$(head_of d)" ] && echo yes || echo NO)"
-echo "--- extra unapproved commit on top of identical rebase"
-git -C "$LAB/wt-d" reset -q --hard main; git -C "$LAB/wt-d" cherry-pick -q "$rec"
-echo extra > "$LAB/wt-d/sneaky.txt"; git -C "$LAB/wt-d" add sneaky.txt; git -C "$LAB/wt-d" commit -qm sneaky
-land d; show; echo "record unchanged: $([ "$rec" = "$(head_of d)" ] && echo yes || echo NO)"
-echo "--- conflict resolved differently: main changed the same file the lane touched"
-mklane f README "lane F readme"; 
-git -C "$P" worktree add -q -b fm/g "$LAB/wt-g" main; printf 'lane G readme\n' > "$LAB/wt-g/README"; git -C "$LAB/wt-g" commit -qam g
-printf 'kind=ship\nmode=local-only\nbranch=fm/g\nproject=%s\nworktree=%s\nspawn_gen=lab-1\n' "$P" "$LAB/wt-g" > "$LAB/state/g.meta"
-fm_dod_accept_ship_done ship local-only "$LAB/wt-g" "$P" "done [at=1790000000]: ready in branch fm/g" "$LAB/state" g "$LAB/state/g.meta" >/dev/null
-land g >/dev/null; recf=$(head_of f)
-git -C "$LAB/wt-f" rebase -q main 2>/dev/null || { printf 'lane F readme\n' > "$LAB/wt-f/README"; git -C "$LAB/wt-f" add README; GIT_EDITOR=true git -C "$LAB/wt-f" rebase --continue >/dev/null 2>&1; }
-land f; show; echo "record unchanged: $([ "$recf" = "$(head_of f)" ] && echo yes || echo NO)"
-echo "--- sanity: restoring D to an exact identical rebase lands"
-git -C "$LAB/wt-d" reset -q --hard HEAD~1; land d; show
+echo "=== S1 switch OFF (default): rebase after main moved -> refused, record unchanged"
+setup off off; ready; main_edit '1\n2\nthree\n4\n5\n6\n7\n'; rebase; ready; land
+echo; echo "=== S2 switch ON: same change rebased next to a main edit -> re-recorded, lands"
+setup on on; ready; main_edit '1\n2\nthree\n4\n5\n6\n7\n'; rebase; ready; land
+echo; echo "=== S3 switch ON: rebased tip, no fresh ready report -> lands by content equality"
+setup tip on; ready; main_edit '1\n2\nthree\n4\n5\n6\n7\n'; rebase; land
+echo; echo "=== S4 switch ON (adversarial): rebase + whitespace-only change -> refused"
+setup ws on; ready; main_edit '1\n2\nthree\n4\n5\n6\n7\n'; rebase
+printf '1\n2\nthree\n4\n  five\n6\n7\n' > "$W/lines.txt"; git -C "$W" commit -q -a --amend -m X; ready; land
+echo; echo "=== S5 switch ON (adversarial): main edits the same line -> conflicting resolution refused"
+setup conflict on; ready; main_edit '1\n2\n3\n4\nFIVE\n6\n7\n'
+git -C "$W" rebase -q main >/dev/null 2>&1; printf '1\n2\n3\n4\nfive\n6\n7\n' > "$W/lines.txt"; git -C "$W" add lines.txt; GIT_EDITOR=true git -C "$W" rebase --continue >/dev/null 2>&1
+echo "worker resolved rebase: $(git -C "$W" rev-parse --short HEAD)"; ready; land
+echo; echo "=== S6 switch ON (adversarial): rebase with different content -> refused"
+setup diff on; ready; main_edit '1\n2\nthree\n4\n5\n6\n7\n'; rebase
+printf '1\n2\nthree\n4\nFIVE-revised\n6\n7\n' > "$W/lines.txt"; git -C "$W" commit -q -a --amend -m X; ready; land
+echo; echo "=== S0 switch OFF (default): unrebased recorded head still lands exactly as before"
+setup plain off; ready; land
