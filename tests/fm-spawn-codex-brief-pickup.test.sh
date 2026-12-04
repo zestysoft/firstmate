@@ -131,6 +131,7 @@ run_case() {
   fm_test_spawn_home "$HOME_DIR" codex
   fm_test_spawn_brief "$HOME_DIR" "$id"
   fm_git_worktree "$proj" "$wt" "wt-$name"
+  # shellcheck disable=SC2016 # single quotes intentional: $1/$@ expand inside the bash -c script
   OUT=$(env \
     FM_FAKE_CODEX_DIR="$CASE_DIR/fakestate" FM_FAKE_CODEX_SCENE="$scene" FM_FAKE_CODEX_ID="$id" \
     FM_CODEX_PICKUP_POLLS=12 FM_CODEX_PICKUP_IDLE_POLLS=3 FM_CODEX_POLL_INTERVAL=0 \
@@ -187,7 +188,6 @@ SH
     FM_CODEX_PICKUP_POLLS=12 FM_CODEX_PICKUP_IDLE_POLLS=3 FM_CODEX_POLL_INTERVAL=0 \
     fm_test_run_spawn "$HOME_DIR" "$wt" "$fakebin" "$id" "$proj" --mode no-mistakes --yolo off)
   RC=$?
-  CASE_DIR=$CASE_DIR
   [ "$RC" -eq 0 ] || fail "a worker that wrote its own status line must spawn cleanly (rc=$RC): $OUT"
   [ "$(pointer_count)" = 0 ] || fail "a worker with a status line received a pointer"
   pass "a worker-written status line proves pickup even at an idle composer"
