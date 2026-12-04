@@ -185,7 +185,7 @@ merge_unrecorded_ready_head() {
 # head, or still no head for an unrecorded report.
 merge_recorded_head_unchanged() {
   if [ -n "$MERGE_PIN_AT" ]; then
-    ! grep -q '^local_done_head=' "$META"
+    if grep -q '^local_done_head=' "$META"; then return 1; fi
   else
     [ "$(fm_dod_local_done_head "$META")" = "$MERGE_HEAD" ]
   fi
