@@ -1,0 +1,31 @@
+Live lab: real bin/fm-watch.sh + real bin/fm-crew-state.sh + real tmux pane (private fm-lab socket), lane kind=scout harness=claude, status 'done: findings written to the report', claude-hook settled idle record via bin/fm-busy-event.sh
+== run r2: switch ON, first sight
+watcher stdout: stale: crew:fm-parked
+== run r3: switch ON, redraw 1 (expect absorbed)
+watcher stdout: 
+== run r4: steer: busy turn (rearm check)
+watcher stdout: check: rearm-resurface
+== run r5: switch ON, after later turn settled+redraw (expect re-alarm)
+watcher stdout: stale: crew:fm-parked
+== run r6: switch ON, redraw 2 (expect absorbed)
+watcher stdout: 
+== run r7: switch OFF, redraw 3
+watcher stdout: check: rearm-resurface
+== run r8: switch OFF, redraw 4 (expect alarm)
+watcher stdout: stale: crew:fm-parked
+== run r9: switch OFF, redraw 5 (expect alarm)
+watcher stdout: stale: crew:fm-parked
+== run r10: switch ON again, redraw 6 (same record already alarmed -> absorbed)
+watcher stdout: 
+== run r12: switch ON, pane shows Claude background-work picker (expect alarm + refusal logged)
+watcher stdout: stale: crew:fm-parked (blocked-on-prompt: Claude background-task exit picker)
+
+== triage log
+[2026-12-04T14:14:54-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): crew:fm-parked
+[2026-12-04T14:15:46-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): crew:fm-parked
+[2026-12-04T14:16:33-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): crew:fm-parked
+[2026-12-04T14:17:21-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): crew:fm-parked
+[2026-12-04T14:18:20-0800] finished-and-parked exemption refused (no visible background work: the pane shows Claude background-task exit picker): parked
+
+Note: the 14:17:21 absorb line is from a discarded fixture attempt (r11) where a bash prompt line rendered BELOW the picker text, so the pane's last line was not the picker and the shared dialog matcher (bin/fm-composer-lib.sh) correctly did not match; r12 re-drove it with the picker as the pane's bottom lines, as in the real Claude TUI.
+"check: rearm-resurface" lines come from the driver SIGTERM-stopping the previous still-blocking watcher run, not from this change.

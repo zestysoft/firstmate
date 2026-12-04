@@ -1,0 +1,5 @@
+[2026-12-04T14:14:54-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): crew:fm-parked
+[2026-12-04T14:15:46-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): crew:fm-parked
+[2026-12-04T14:16:33-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): crew:fm-parked
+[2026-12-04T14:17:21-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): crew:fm-parked
+[2026-12-04T14:18:20-0800] finished-and-parked exemption refused (no visible background work: the pane shows Claude background-task exit picker): parked
