@@ -12,6 +12,10 @@
 #   "Delivery contract: mode=<mode>" line and REFUSES a mismatch, so the worker's
 #   instructions and the recorded task delivery cannot drift apart; a brief
 #   scaffolded before that line existed warns once and launches on the flag.
+#   Every spawn also checks the task id its brief reports to (the `{state}`
+#   status-append line fm-brief.sh always writes) and REFUSES a brief copied from
+#   another task, launching nothing; it then prints `spawning task <id>: <title>`
+#   from the backlog row, or the brief's first intent line when none applies.
 #   The project's forge IS read from data/projects.md, because it is the
 #   captain's confirmed project fact rather than a per-task choice: a spawn
 #   refuses a brief whose `forge=` disagrees with the registered binding in
@@ -4301,6 +4305,29 @@ if [ "$RELAUNCH" -eq 0 ] && [ "$KIND" != secondmate ] &&
   ! git -C "$PROJ_ABS" rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
   echo "error: spawn refused: project $PROJ_ABS has no commit yet (unborn HEAD), so there is nothing to branch a worktree from; make one commit in the project, for example 'git -C $PROJ_ABS commit --allow-empty -m \"chore: initial commit\"', then spawn again" >&2
   exit 1
+fi
+# Brief identity (a copied brief is refused before anything launches). The
+# scaffold always writes the worker's status append as `>> '<state>/<id>.status'`
+# on the `{state}` line, for ship, scout, and secondmate charter alike; that one
+# anchor must name the task being spawned. A brief without it (hand-written or
+# pre-anchor) is not refused. The line printed names the task and its title.
+if [ -f "$BRIEF" ]; then
+  BRIEF_ANCHOR_IDS=$(sed -n "/{state}/s/.*>> *'\{0,1\}[^' ]*\/\([^\/' ]*\)\.status'\{0,1\}.*/\1/p" "$BRIEF" | sort -u)
+  if [ -n "$BRIEF_ANCHOR_IDS" ] && [ "$BRIEF_ANCHOR_IDS" != "$ID" ]; then
+    echo "error: brief/task id mismatch: spawning task $ID but $BRIEF reports to task $(printf '%s' "$BRIEF_ANCHOR_IDS" | paste -sd, -); it was probably copied from another task's brief; re-scaffold it with bin/fm-brief.sh for $ID and re-fill it. Nothing was launched" >&2
+    exit 1
+  fi
+  BRIEF_TITLE=
+  if [ "$KIND" != secondmate ] && fm_backlog_transition_applies "$CONFIG" "$DATA" "$KIND" 2>/dev/null &&
+    BRIEF_DATA_ABS=$(fm_backlog_data_absolute "$DATA" 2>/dev/null); then
+    BRIEF_TITLE=$(fm_backlog_row_show "$BRIEF_DATA_ABS" "$ID" --full 2>/dev/null |
+      sed -n 's/^  title: *//p' | head -n 1 | sed 's/^"\(.*\)"$/\1/')
+  fi
+  if [ -z "$BRIEF_TITLE" ]; then
+    BRIEF_TITLE=$(awk '/^## Captain.s intent/ {f=1; next} f && NF {print; exit}' "$BRIEF")
+    [ -n "$BRIEF_TITLE" ] || BRIEF_TITLE=$(awk 'NF && !/^#/ {print; exit}' "$BRIEF")
+  fi
+  echo "spawning task $ID: $(printf '%s' "$BRIEF_TITLE" | cut -c1-160)"
 fi
 # Project capacity admission (bin/fm-project-capacity-lib.sh owns the
 # declaration, what holds a place, and why this is race-safe). A fresh worker
