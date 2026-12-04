@@ -1,0 +1,12 @@
+=== mode=off
+reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0
+marker after first publish: pending:downtime:12267.1796404021.TjmIeL
+(recovery marker cleared, as a recovered watcher would; queued row kept)
+reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0
+queue rows=2  marker now: pending:downtime:12934.1796404022.OqPuzx
+=== mode=on
+reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0
+marker after first publish: pending:downtime:13460.1796404022.Q89uX0
+(recovery marker cleared, as a recovered watcher would; queued row kept)
+reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0
+queue rows=1  marker now: ABSENT

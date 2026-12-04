@@ -1,0 +1,36 @@
+=== mode=off  config/procevent-publish-once present: no
+$ fm-procevent.sh register lavish src-demo -- blocker TRIGGER 'review done'
+registered: src-demo (lavish)
+captured: src-demo.1.adapter src-demo.1.result 
+after runner publish: queue rows=1  watcher-down marker=[pending:downtime:78059.1796403988.QkOuGJ ]
+reconcile #1 -> reconciled: published=1 started=1 stopped=0 uncertain=0 failed=0 | queue rows=2 marker=[pending:downtime:78059.1796403988.QkOuGJ ]
+reconcile #2 -> reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0 | queue rows=3 marker=[pending:downtime:78059.1796403988.QkOuGJ ]
+reconcile #3 -> reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0 | queue rows=4 marker=[pending:downtime:78059.1796403988.QkOuGJ ]
+-- concurrent: two reconciles at once
+queue rows=6 marker=[pending:downtime:78059.1796403988.QkOuGJ ]
+-- drain queue (row gone, still unhandled)
+reconcile -> reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0 | queue rows=1
+-- queue contents:
+   kind=check key=procevent:src-demo:1 payload=check: procevent lavish src-demo 1
+-- handled acknowledgement for seq 1, drain, reconcile
+handled: src-demo 1
+reconcile -> reconciled: published=0 started=0 stopped=0 uncertain=0 failed=0 | queue rows=0
+
+=== mode=on  config/procevent-publish-once present: yes
+$ fm-procevent.sh register lavish src-demo -- blocker TRIGGER 'review done'
+registered: src-demo (lavish)
+captured: src-demo.1.adapter src-demo.1.result 
+after runner publish: queue rows=1  watcher-down marker=[pending:downtime:93653.1796404003.CoxU57 ]
+reconcile #1 -> reconciled: published=1 started=1 stopped=0 uncertain=0 failed=0 | queue rows=1 marker=[pending:downtime:93653.1796404003.CoxU57 ]
+reconcile #2 -> reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0 | queue rows=1 marker=[pending:downtime:93653.1796404003.CoxU57 ]
+reconcile #3 -> reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0 | queue rows=1 marker=[pending:downtime:93653.1796404003.CoxU57 ]
+-- concurrent: two reconciles at once
+queue rows=1 marker=[pending:downtime:93653.1796404003.CoxU57 ]
+-- drain queue (row gone, still unhandled)
+reconcile -> reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0 | queue rows=1
+-- queue contents:
+   kind=check key=procevent:src-demo:1 payload=check: procevent lavish src-demo 1
+-- handled acknowledgement for seq 1, drain, reconcile
+handled: src-demo 1
+reconcile -> reconciled: published=0 started=0 stopped=0 uncertain=0 failed=0 | queue rows=0
+
