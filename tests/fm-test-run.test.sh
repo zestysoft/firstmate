@@ -1275,22 +1275,16 @@ test_portable_serial_missing_hint_boundary() {
   allowed=$((serial_total * 15 / 100))
   for missing in "$allowed" "$((allowed + 1))"; do
     cp "$RUNNER" "$repo/bin/fm-test-run.sh"
-    python3 - "$repo" "$tmp/serial" "$missing" <<'PYHINT' \
-      || fail "could not seed missing-hint fixture"
-from pathlib import Path
-import re, sys
-repo = Path(sys.argv[1])
-missing = set(Path(sys.argv[2]).read_text().splitlines()[:int(sys.argv[3])])
-rows = [f"tests/{p.name} 1" for p in sorted((repo / "tests").glob("*.test.sh"))
-        if f"tests/{p.name}" not in missing]
-runner = repo / "bin/fm-test-run.sh"
-text, n = re.subn(
-    r"(portable_serial_weight_hints\(\) \{\n  cat <<'EOF'\n).*?(\nEOF\n)",
-    lambda m: m[1] + "\n".join(rows) + m[2], runner.read_text(), count=1, flags=re.S)
-if n != 1:
-    sys.exit("serial hint table not found")
-runner.write_text(text)
-PYHINT
+    # Hints come from the committed timings file, so seed that file with every
+    # inventory member except the first $missing serial scripts.
+    head -n "$missing" "$tmp/serial" >"$tmp/unmeasured"
+    {
+      printf 'path\tduration_ms\n'
+      "$RUNNER" --list --all | awk -v skip="$tmp/unmeasured" '
+        BEGIN { while ((getline line < skip) > 0) drop[line] = 1 }
+        !($0 in drop) { printf "%s\t1\n", $0 }
+      '
+    } >"$repo/tests/fm-test-ci-timings.tsv"
     out=$(bash "$repo/bin/fm-test-run.sh" --check-coverage 2>&1) && rc=0 || rc=$?
     if [ "$missing" -eq "$allowed" ]; then
       expect_code 0 "$rc" "the largest integer share within 15% must pass"
