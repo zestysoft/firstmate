@@ -1,0 +1,42 @@
+== variant: happy  (bin: {run-worktree}/bin)
+== line tree before landing:
+   HANDOFF.md
+   README.md
+   hook.sh
+   orchestrator/tasks/local-task.json
+   orchestrator/tasks/old.json
+== checker --file-proof (teardown cleanup proof) against branch tip vs line:
+   exit=1
+   REFUSED: record replay: HANDOFF.md: branch handover suffix is absent or ambiguous on the line
+   Re-run this check (changes no ref, index or checkout): python3 {run-worktree}/bin/fm-local-record-replay.py /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-pertask.y7VXWj/project local-task dc0eb9d69be77e8d658cedfddc942350258b88dc main /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-pertask.y7VXWj/home/config/local-landing-records.json --file-proof
+
+== fm-merge-local.sh local-task:
+   proof: replay preserved every line and task object belonging to other tasks
+   note: replayed fm/local-task at 150c283ab7be9a3d2045ba1c01c6a440c8fd9c1f, preserving records from main and entry from recorded done head dc0eb9d69be77e8d658cedfddc942350258b88dc
+   proof: all 5 file(s) in the landed main index and checkout are byte-identical to record replay 150c283ab7be9a3d2045ba1c01c6a440c8fd9c1f for branch fm/local-task
+   proof: all 5 path(s) on main before the landing (4042911c1f85d1bfdc91454d4c145c57534e7685) are present after it except 0 confirmed deletion(s); none missing
+   merged fm/local-task into local main (4042911c1f85d1bfdc91454d4c145c57534e7685 -> 150c283) in /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-pertask.y7VXWj/project
+   exit=0
+== landed: main moved 4042911c1f85d1bfdc91454d4c145c57534e7685 -> 150c283ab7be9a3d2045ba1c01c6a440c8fd9c1f (parent ok: yes)
+== landed HANDOFF.md:
+   # Handover
+   
+   ## old
+   old lane.
+   
+   ## lane-two
+   Second lane.
+   
+   ## local-task
+   Only this task entry.
+== orchestrator/tasks.json on main after landing: absent
+== diff line->landed:
+    HANDOFF.md | 3 +++
+    1 file changed, 3 insertions(+)
+== checker --contained (cleanup containment) after landing:
+   b701b2e5f0a5590ab4ee14e6d7a7c373edad7587
+   exit=0
+== checker --file-proof (teardown proof) after landing:
+   {"base": "eb6c1254853c5858a782421c774b340b066cbee8", "files": [{"comparison": "shared-containment", "head": {"mode": "100644", "oid": "19659b1117951814cfc38ad08f4ece515d41abb8", "type": "blob"}, "line": {"mode": "100644", "oid": "05352a6b623b442e68f3c8b55b587ad8383b1875", "type": "blob"}, "path": "HANDOFF.md"}, {"comparison": "identical", "head": {"mode": "100644", "oid": "6f32c1c2b3e225fc42d8e7c53a5cc61a67777d10", "type": "blob"}, "line": {"mode": "100644", "oid": "6f32c1c2b3e225fc42d8e7c53a5cc61a67777d10", "type": "blob"}, "path": "hook.sh"}, {"comparison": "identical", "head": {"mode": "100644", "oid": "2b5510c77fe47238a9eb3a091dbbcb639acbbf4c", "type": "blob"}, "line": {"mode": "100644",
+   exit=0
+== worker branch unchanged: yes

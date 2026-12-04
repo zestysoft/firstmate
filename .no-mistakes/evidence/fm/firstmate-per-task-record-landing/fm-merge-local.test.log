@@ -1,0 +1,21 @@
+1..61
+ok - per-task records land when the line dropped an untouched monolithic index, and a branch edit of it still refuses
+ok - declared project findings replay with all real index shapes and cleanup containment
+ok - declared directories keep source, tests, config, foreign content, shared edits and gained-line loss refused
+ok - new Markdown records referenced by own handover and real task-index shapes replay and pass cleanup containment
+ok - new task records do not authorize shared edits, foreign content, unowned records, source files or line record loss
+ok - identical file replays losing main lines refuse readiness and landing for all index shapes
+ok - a genuinely identical replay preserving main still refreshes readiness and lands
+ok - equal, older and unstamped reports cannot accept an identical replay
+ok - changed product files, handover, task index, extra paths, modes, binary bytes and deletions still refuse and preserve readiness
+ok - missing named or recorded commits cannot refresh readiness
+ok - both index shapes allow approved own-entry fast-forwards and refuse foreign loss or malformed records
+ok - keyed objects and plain arrays append or replace by task name, preserving every other byte and proving containment
+ok - both task-index shapes refuse foreign loss, rewriting, malformed entries, duplicate task names and conflicting own entries with reasons
+ok - free-form task notes replay paragraphs and subheadings without requiring a heading format
+ok - a worker ref race rolls back only the staged record replay and retains the newer branch
+ok - a manifest index of only string values lands unchanged; two task arrays still refuse
+ok - absent shared files have nothing to preserve in an ordinary approved fast-forward
+ok - a configured index absent in the task base and head preserves the line file byte-for-byte
+ok - even an approved fast-forward snapshot cannot drop another lane handover line
+ok - stale proven records replay line bytes, preserve other objects, leave worker intact, and pass cleanup proof

@@ -1,0 +1,19 @@
+== variant: branch-edits-index  (bin: {run-worktree}/bin)
+== line tree before landing:
+   HANDOFF.md
+   README.md
+   hook.sh
+   orchestrator/tasks/local-task.json
+   orchestrator/tasks/old.json
+== checker --file-proof (teardown cleanup proof) against branch tip vs line:
+   exit=1
+   REFUSED: record replay: HANDOFF.md: branch handover suffix is absent or ambiguous on the line
+   Re-run this check (changes no ref, index or checkout): python3 {run-worktree}/bin/fm-local-record-replay.py /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-pertask.EwvJzo/project local-task ce605604534b78a05daba5fb302bd0c9e8d2ab5c main /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-pertask.EwvJzo/home/config/local-landing-records.json --file-proof
+
+== fm-merge-local.sh local-task:
+   REFUSED: record replay: orchestrator/tasks.json: missing task index on one side
+   Re-run this check (changes no ref, index or checkout): python3 {run-worktree}/bin/fm-local-record-replay.py /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-pertask.EwvJzo/project local-task ce605604534b78a05daba5fb302bd0c9e8d2ab5c db427c143f831a13d2f3b2e74d3850883454d40a /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-pertask.EwvJzo/home/config/local-landing-records.json
+   comparison: recorded readiness ce605604534b78a05daba5fb302bd0c9e8d2ab5c; branch fm/local-task at ce605604534b78a05daba5fb302bd0c9e8d2ab5c; local line main at db427c143f831a13d2f3b2e74d3850883454d40a; evaluated landing unresolved.
+   Resolve the refusal above, reconcile a fresh stamped readiness report with fm-crew-state.sh, and retry after configured approval; retain the branch meanwhile.
+   exit=1
+== main unchanged: yes
