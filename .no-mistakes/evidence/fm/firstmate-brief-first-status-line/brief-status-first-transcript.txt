@@ -1,0 +1,45 @@
+=== ship-x: flag OFF vs base commit (normalized diff) ===
+32c32
+<    `echo "{state} [at=<epoch>]: {one short line}" >> '<HOME>/state/ship-x.status' && { [ ! -e '<HOME>/config/fleet-ledger' ] || '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-brieftest.LCZL9O/base/bin/fm-fleet-ledger.sh' appended '<HOME>/config' '<HOME>/state/ship-x.status' >/dev/null 2>&1 || true; }`
+---
+>    `echo "{state} [at=<epoch>]: {one short line}" >> '<HOME>/state/ship-x.status' && { [ ! -e '<HOME>/config/fleet-ledger' ] || '<ROOT>/bin/fm-fleet-ledger.sh' appended '<HOME>/config' '<HOME>/state/ship-x.status' >/dev/null 2>&1 || true; }`
+95c95
+< A correction edits only the wrong text: do not run `/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-brieftest.LCZL9O/base/bin/fm-ensure-agents-md.sh`, create either file, or add sections, headings, or pointers alongside it.
+---
+> A correction edits only the wrong text: do not run `<ROOT>/bin/fm-ensure-agents-md.sh`, create either file, or add sections, headings, or pointers alongside it.
+=== ship-x: flag ON vs flag OFF ===
+1a2
+> Once the Setup isolation check passes, your first action is to append a `working:` status line with the rule 4 command under Rules, then run the numbered Setup steps and begin the first unit of work in the same turn; ending this opening turn with no work product is a stall, not a finish.
+22c23
+< 1. First action: create your branch: `git checkout -b fm/ship-x --`
+---
+> 1. Create your branch: `git checkout -b fm/ship-x --`
+=== ship-x: ON head -3 ===
+You are a crewmate: an autonomous worker agent managed by firstmate. Work on your own; do not wait for a human.
+Once the Setup isolation check passes, your first action is to append a `working:` status line with the rule 4 command under Rules, then run the numbered Setup steps and begin the first unit of work in the same turn; ending this opening turn with no work product is a stall, not a finish.
+
+'first action' count ON: 1  OFF: 1
+32:4. Report status by appending one line:
+=== scout-x: flag OFF vs base commit (normalized diff) ===
+26c26
+<    `echo "{state} [at=<epoch>]: {one short line}" >> '<HOME>/state/scout-x.status' && { [ ! -e '<HOME>/config/fleet-ledger' ] || '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-brieftest.LCZL9O/base/bin/fm-fleet-ledger.sh' appended '<HOME>/config' '<HOME>/state/scout-x.status' >/dev/null 2>&1 || true; }`
+---
+>    `echo "{state} [at=<epoch>]: {one short line}" >> '<HOME>/state/scout-x.status' && { [ ! -e '<HOME>/config/fleet-ledger' ] || '<ROOT>/bin/fm-fleet-ledger.sh' appended '<HOME>/config' '<HOME>/state/scout-x.status' >/dev/null 2>&1 || true; }`
+85,86c85,86
+< Before reporting done, read and follow `/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-brieftest.LCZL9O/base/.agents/skills/captain-hold-lifecycle/SKILL.md` and pass its shared completion gate for the report and any visual review.
+< Only when the reviewed inventory is empty, run `FM_HOME='<HOME>' bash '/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-brieftest.LCZL9O/base/bin/fm-captain-hold.sh' complete 'scout-x' --none`.
+---
+> Before reporting done, read and follow `<ROOT>/.agents/skills/captain-hold-lifecycle/SKILL.md` and pass its shared completion gate for the report and any visual review.
+> Only when the reviewed inventory is empty, run `FM_HOME='<HOME>' bash '<ROOT>/bin/fm-captain-hold.sh' complete 'scout-x' --none`.
+=== scout-x: flag ON vs flag OFF ===
+1a2
+> Your first action is to append a `working:` status line with the rule 4 command under Rules, then begin the first unit of work in the same turn; ending this opening turn with no work product is a stall, not a finish.
+=== scout-x: ON head -3 ===
+You are a crewmate: an autonomous worker agent managed by firstmate. Work on your own; do not wait for a human.
+Your first action is to append a `working:` status line with the rule 4 command under Rules, then begin the first unit of work in the same turn; ending this opening turn with no work product is a stall, not a finish.
+
+'first action' count ON: 1  OFF: 0
+26:4. Report status by appending one line:
+=== secondmate charter with flag ON: 'stall, not a finish' hits: 0
+You are a persistent second mate managed by the main firstmate. Work on your own; do not wait for a human.
+
