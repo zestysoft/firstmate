@@ -1,0 +1,59 @@
+== S1 reproduce: no deadline configured, presented wake never acked, marker 2h old
+  drain stderr: WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 17576.1796354392.VuZysX
+  marker=pending:handling:17576.1796354392.VuZysX  queued_rows=1
+ -- handling successor
+  marker while watcher alive (before stop): pending:handling:17576.1796354392.VuZysX
+  watcher: still running after 6s (silent, killed)
+  watcher stdout: 
+  marker=pending:downtime:17576.1796354392.VuZysX  queued_rows=1
+ -- (fresh) normal watcher start
+  drain stderr: WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 26716.1796354407.X6GBhb
+  marker while watcher alive (before stop): pending:handling:26716.1796354407.X6GBhb
+  watcher: still running after 6s (silent, killed)
+  watcher stdout: 
+  marker=pending:downtime:26716.1796354407.X6GBhb  queued_rows=1
+== S2 adversarial: invalid deadline file ('soon') keeps the unbounded default
+  drain stderr: WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 34321.1796354421.v86IMN
+  marker while watcher alive (before stop): pending:handling:34321.1796354421.v86IMN
+  watcher: still running after 6s (silent, killed)
+  watcher stdout: 
+  marker=pending:downtime:34321.1796354421.v86IMN  queued_rows=1
+== S3 adversarial: deadline=60 but episode only 5s old -> still waits
+  drain stderr: WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 43891.1796354437.rJRuM0
+  marker while watcher alive (before stop): pending:handling:43891.1796354437.rJRuM0
+  watcher: still running after 6s (silent, killed)
+  watcher stdout: 
+  marker=pending:downtime:43891.1796354437.rJRuM0  queued_rows=1
+== S4 deadline=60, episode 120s old, handling successor -> visible re-present on same generation
+  drain stderr: WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 53513.1796354453.5iAFUb
+  marker while watcher alive (before stop): announced:downtime:53513.1796354453.5iAFUb
+  watcher: exited rc=0 after ~1s
+  watcher stdout: check: rearm-resurface|
+  marker=announced:downtime:53513.1796354453.5iAFUb  queued_rows=1
+ -- the re-presented drain the primary would run:
+  | 1796354453	1	signal	t1.status	signal: t1 finished; land it
+  | WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 53513.1796354453.5iAFUb
+ -- original ack command from first presentation: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 53513.1796354453.5iAFUb
+  ack rc=0
+  marker=acked:handling:53513.1796354453.5iAFUb  queued_rows=0
+== S5 deadline=60, normal (non-successor) watcher start over overdue presented wake
+  drain stderr: WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 61361.1796354463.1O6onK
+  marker while watcher alive (before stop): announced:downtime:61361.1796354463.1O6onK
+  watcher: exited rc=0 after ~1s
+  watcher stdout: check: rearm-resurface|
+  marker=announced:downtime:61361.1796354463.1O6onK  queued_rows=1
+== S6 stuck handling marker with empty queue expires (no manual removal)
+  drain stderr: WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 64844.1796354468.uOWj5Q
+  marker=announced:handling:64844.1796354468.uOWj5Q  queued_rows=0
+  marker while watcher alive (before stop): acked:handling:64844.1796354468.uOWj5Q
+  watcher: still running after 6s (silent, killed)
+  watcher stdout: 
+  marker=pending:downtime:67383.1796354483.eI4WqS  queued_rows=0
+ -- late ack of the expired episode:
+  | wake drain: acknowledged wakes through 1 (0 row(s) consumed), but a newer recovery episode is pending; re-run bin/fm-wake-drain.sh and use the new WAKE_ACK_REQUIRED command
+  late ack rc=0
+== S7 adversarial: overdue downtime episode with empty queue is NOT retired
+  marker while watcher alive (before stop): announced:downtime:g.9.zzz
+  watcher: still running after 6s (silent, killed)
+  watcher stdout: 
+  marker=announced:downtime:g.9.zzz  queued_rows=0

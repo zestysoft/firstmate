@@ -1,0 +1,6 @@
+== S0 BASE COMMIT: deadline=60 configured, episode 120s old, handling successor
+  drain stderr: WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 3588.1796354373.HqUsWp
+  marker while watcher alive (before stop): pending:handling:3588.1796354373.HqUsWp
+  watcher: still running after 8s (silent, killed)
+  watcher stdout: 
+  marker=pending:downtime:3588.1796354373.HqUsWp  queued_rows=1
