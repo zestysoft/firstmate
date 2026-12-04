@@ -4312,7 +4312,7 @@ fi
 # anchor must name the task being spawned. A brief without it (hand-written or
 # pre-anchor) is not refused. The line printed names the task and its title.
 if [ -f "$BRIEF" ]; then
-  BRIEF_ANCHOR_IDS=$(sed -n "/{state}/s/.*>> *'\{0,1\}[^' ]*\/\([^\/' ]*\)\.status'\{0,1\}.*/\1/p" "$BRIEF" | sort -u)
+  BRIEF_ANCHOR_IDS=$(sed -n "/{state}/s/.*>> *'.*\/\([^\/']*\)\.status'.*/\1/p" "$BRIEF" | sort -u)
   if [ -n "$BRIEF_ANCHOR_IDS" ] && [ "$BRIEF_ANCHOR_IDS" != "$ID" ]; then
     echo "error: brief/task id mismatch: spawning task $ID but $BRIEF reports to task $(printf '%s' "$BRIEF_ANCHOR_IDS" | paste -sd, -); it was probably copied from another task's brief; re-scaffold it with bin/fm-brief.sh for $ID and re-fill it. Nothing was launched" >&2
     exit 1

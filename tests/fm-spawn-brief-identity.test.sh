@@ -39,7 +39,7 @@ scaffold() { # <id>
 
 test_copied_brief_is_refused_and_launches_nothing() {
   local out status
-  make_case copied
+  make_case "${1:-copied}"
   scaffold accessory-spin
   mkdir -p "$HOME_DIR/data/buddy-care"
   cp "$HOME_DIR/data/accessory-spin/brief.md" "$HOME_DIR/data/buddy-care/brief.md"
@@ -67,6 +67,7 @@ test_matching_brief_spawns_and_prints_the_title() {
 }
 
 test_copied_brief_is_refused_and_launches_nothing
+test_copied_brief_is_refused_and_launches_nothing "copied in John O'Doe home"
 test_matching_brief_spawns_and_prints_the_title
 
 echo "# all fm-spawn-brief-identity tests passed"
