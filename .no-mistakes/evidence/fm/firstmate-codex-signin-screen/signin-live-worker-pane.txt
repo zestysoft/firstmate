@@ -1,0 +1,14 @@
+treehouse get
+➜  demo treehouse get
+A new version of treehouse is available: v3.1.1 → v3.1.8
+Run "treehouse update" to update
+
+🌳 Setting up worktree...
+🌳 Entered worktree at /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.dYLrpg/th/.treehouse/demo-a84976/1/demo. Type 'exit' to return.
+➜  demo git:(9b64294) cd -- '/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.dYLrpg/th/.treehouse/demo-a84976/1/demo'
+➜  demo git:(9b64294) export GOTMPDIR=/tmp/fm-signin-live/gotmp
+export COMPACT_ADVISER_DISABLE=1
+➜  demo git:(9b64294) export COMPACT_ADVISER_DISABLE=1
+export FM_TASK_ID=signin-live
+➜  demo git:(9b64294) export FM_TASK_ID=signin-live
+➜  demo git:(9b64294) . '/tmp/fm-signin-live+1f098d231816539ad16d97f822c1e8540bcf5bd411a23c75da82473ed4c8128e/launch.s1796368137.88983.25875.sh'

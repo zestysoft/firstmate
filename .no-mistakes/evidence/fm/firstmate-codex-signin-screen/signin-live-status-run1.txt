@@ -1,0 +1,1 @@
+failed [at=1796368117]: codex is parked on its welcome/sign-in screen and cannot take its brief or be steered; nothing was typed into it (codex login status only checks that auth.json exists; a revoked or stale login shows this screen, so re-run codex login)

@@ -1,0 +1,7 @@
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.dYLrpg
+warning: /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.dYLrpg/data/signin-live/launch-brief.md records no ship branch; defaulting to legacy branch fm/signin-live
+warning: /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.dYLrpg/data/signin-live/launch-brief.md records no delivery contract line (scaffolded before ship briefs recorded one); launching on the explicit --mode local-only - confirm its definition of done matches
+notice: signin-live ships mode=local-only while the standing posture for demo is no-mistakes - less rigor than the captain's standing posture; proceed only on a current explicit captain instruction or an intake judgment you can state
+error: codex is parked on its welcome/sign-in screen and cannot take its brief or be steered; nothing was typed into it (codex login status only checks that auth.json exists; a revoked or stale login shows this screen, so re-run codex login); inspect window primary:fm-signin-live
+warning: leaving task signin-live's slot claim on /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.dYLrpg/th/.treehouse/demo-a84976/1/demo in place; the Treehouse project lock is no longer held, so the next spawn's claim replaces it
+rc=1

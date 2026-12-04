@@ -1,0 +1,9 @@
+  Folder access
+  /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.dYLrpg/th/.treehouse/demo-a84976/1/demo
+  Note: You’re in a subdirectory of a Git project. Trusting will apply to the repository root:
+  /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.dYLrpg/projects/demo
+  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings can run code automatically, even without a model request. Continue only if you
+  trust these files. Your trust decision will be saved.
+› 1. Trust and continue
+  2. Back to Agent Command Center
+  enter continue · esc back · ⌃c quit
