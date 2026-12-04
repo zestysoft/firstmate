@@ -1534,7 +1534,7 @@ The skill text owns the marker spelling, the tick order, and the reinforcement r
 
 ## Stow guard (config/stow-guard)
 
-`config/stow-guard` is an optional local, gitignored file that asks a Claude primary to run `/stow` while there is still room before context compaction.
+`config/stow-guard` is an optional local, gitignored file that asks a Claude or Pi primary to run `/stow` while there is still room before context compaction.
 Without the file the session is unchanged.
 
 With the file present, the Claude Stop hook `bin/fm-stow-guard.sh` blocks one turn end and tells that session to run the existing `/stow` skill.
