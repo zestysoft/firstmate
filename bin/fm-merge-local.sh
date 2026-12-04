@@ -3,8 +3,12 @@
 # project's default branch to local_done_head= in state/<task-id>.meta,
 # recorded when the done report was accepted by bin/fm-dod-lib.sh, whose
 # fm_dod_pin_local_done_head owns when a later report may move it. Missing or
-# malformed heads refuse. Legacy tasks with no head must report readiness again
-# before approval.
+# malformed heads refuse. One legacy shape is read instead of refused: a record
+# written before local_done_head= existed (no head or stamp field in the meta)
+# whose newest status line is a stamped done and whose ship branch tip was
+# committed at or before that stamp; that tip is the head
+# (fm_dod_legacy_local_ready_head). Any other legacy task must report readiness
+# again before approval.
 # While the default branch is still an ancestor of the recorded head, only that
 # exact commit lands and the recorded ship branch must still point at it.
 # Once the default branch has moved past the point the recorded head can
@@ -146,7 +150,7 @@ if ! fm_backlog_meta_spawn_gen_optional "$META" "$STATE"; then
   exit 1
 fi
 MERGE_EXPECTED_SPAWN_GEN=$FM_BACKLOG_META_SPAWN_GEN
-MERGE_EXPECTED_HEAD=$(fm_dod_local_done_head "$META") || {
+MERGE_EXPECTED_HEAD=$(fm_dod_local_ready_head "$META" "$STATE/$ID.status") || {
   echo "error: missing or malformed local done head for task $ID; report readiness before approval" >&2
   exit 1
 }
@@ -163,7 +167,7 @@ if [ "$FM_BACKLOG_META_SPAWN_GEN" != "$MERGE_EXPECTED_SPAWN_GEN" ]; then
   echo "error: task $ID changed incarnation while waiting to merge; refusing" >&2
   exit 1
 fi
-MERGE_HEAD=$(fm_dod_local_done_head "$META") || {
+MERGE_HEAD=$(fm_dod_local_ready_head "$META" "$STATE/$ID.status") || {
   echo "error: missing or malformed local done head for task $ID" >&2
   exit 1
 }
@@ -349,7 +353,7 @@ case "$hold_status" in
 esac
 # Recheck after the approval read. Git's ref transaction below verifies and
 # locks the worker head together with the default-branch update.
-if [ "$(fm_dod_local_done_head "$META")" != "$MERGE_HEAD" ] || ! local_head_matches; then
+if [ "$(fm_dod_local_ready_head "$META" "$STATE/$ID.status")" != "$MERGE_HEAD" ] || ! local_head_matches; then
   echo "error: local done head or branch changed during approval check; refusing" >&2
   exit 1
 fi
