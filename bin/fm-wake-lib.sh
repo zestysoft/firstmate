@@ -1228,6 +1228,52 @@ fm_recovery_lock_wait() {  # <lockdir> <bound-seconds>
   fm_lock_acquire_wait "$1"
 }
 
+# Acknowledgement deadline (config/wake-ack-deadline; docs/configuration.md
+# owns the setting). Off unless a positive whole number of seconds is
+# configured, so the default is the unbounded wait this replaces. When on, an episode a handling turn presented
+# but never acknowledged is not left holding the queue forever: the arm check
+# re-presents its queued rows once per deadline as a visible recovery wake on
+# the SAME generation (the outstanding acknowledgement stays valid), and a
+# handling episode with nothing left queued retires. Rows are never consumed
+# here; only a sequence-bound acknowledgement consumes them.
+FM_WAKE_ACK_DEADLINE=0
+_fm_wake_ack_deadline_load() {
+  local value='' file="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/wake-ack-deadline"
+  if [ -f "$file" ] && [ ! -L "$file" ]; then
+    IFS= read -r value < "$file" || true
+  fi
+  case "$value" in ''|*[!0-9]*) value=0 ;; esac
+  FM_WAKE_ACK_DEADLINE=$((10#$value))
+}
+
+# 0 when a deadline is configured and the marker's last write is at least that
+# old. Every transition rewrites the marker, so its mtime is the episode's
+# last presentation, announcement, or handling start.
+_fm_recovery_marker_ack_overdue() {  # <marker>
+  local mtime now
+  [ "${FM_RECOVERY_ACK_EXPIRY:-apply}" != skip ] || return 1
+  _fm_wake_ack_deadline_load
+  [ "$FM_WAKE_ACK_DEADLINE" -gt 0 ] || return 1
+  mtime=$(fm_path_mtime "$1") || return 1
+  case "$mtime" in ''|*[!0-9]*) return 1 ;; esac
+  fm_epoch_seconds_to now
+  [ $((now - mtime)) -ge "$FM_WAKE_ACK_DEADLINE" ]
+}
+
+# Lock-free, rate-limited overdue probe for the per-poll quiet answer: builtins
+# only except the one mtime read, which runs at most every 30 seconds.
+_FM_RECOVERY_ACK_PROBE_AT=0
+_fm_recovery_marker_ack_probe() {  # <marker>
+  local step
+  _fm_wake_ack_deadline_load
+  [ "$FM_WAKE_ACK_DEADLINE" -gt 0 ] || return 1
+  [ "$SECONDS" -ge "$_FM_RECOVERY_ACK_PROBE_AT" ] || return 1
+  step=$FM_WAKE_ACK_DEADLINE
+  [ "$step" -le 30 ] || step=30
+  _FM_RECOVERY_ACK_PROBE_AT=$((SECONDS + step))
+  _fm_recovery_marker_ack_overdue "$1"
+}
+
 _fm_recovery_marker_arm_check() {
   local marker=$1 bound=${2:-} lock line quarantine
   FM_RECOVERY_MARKER_ACTION='none'
@@ -1276,6 +1322,31 @@ _fm_recovery_marker_arm_check() {
   case "$line" in
     pending:handling:*|announced:handling:*|announced:downtime:*)
       FM_RECOVERY_MARKER_ACTION='wait'
+      if _fm_recovery_marker_ack_overdue "$marker"; then
+        if [ -s "$FM_WAKE_QUEUE" ]; then
+          # Unacknowledged past the deadline with rows still queued: announce
+          # the same generation again so the rows are visibly re-presented.
+          if ! _fm_recovery_marker_write_locked "$marker" downtime "${line##*:}" announced; then
+            fm_lock_release "$lock"
+            fm_lock_release "$FM_WAKE_QUEUE_LOCK"
+            return 1
+          fi
+          FM_RECOVERY_MARKER_TOKEN="announced:downtime:${line##*:}"
+          FM_RECOVERY_MARKER_ACTION='recover'
+        else
+          case "$line" in
+            *:handling:*)
+              # Nothing is queued, so retiring the handling marker loses no row.
+              if ! _fm_recovery_marker_write_locked "$marker" handling "${line##*:}" acked; then
+                fm_lock_release "$lock"
+                fm_lock_release "$FM_WAKE_QUEUE_LOCK"
+                return 1
+              fi
+              FM_RECOVERY_MARKER_ACTION='none'
+              ;;
+          esac
+        fi
+      fi
       fm_lock_release "$lock"
       fm_lock_release "$FM_WAKE_QUEUE_LOCK"
       return 0
@@ -1333,6 +1404,8 @@ fm_recovery_marker_arm_quiet() {  # <marker>
     before=$FM_RECOVERY_MARKER_TOKEN
     case "$before" in
       pending:handling:*|announced:*)
+        # An overdue episode needs the locked transition (deadline contract above).
+        ! _fm_recovery_marker_ack_probe "$marker" || return 1
         # shellcheck disable=SC2034 # Outputs read by callers after this function returns.
         [ ! -s "$FM_WAKE_QUEUE" ] || FM_RECOVERY_MARKER_QUEUED=1
         # shellcheck disable=SC2034 # Output read by callers after this function returns.

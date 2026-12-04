@@ -14,6 +14,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), and [Calm preference](#calm-preference-configcalm) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
 | Review bots on owned GitHub pull requests | [Contribution review bots](#contribution-review-bots-configcontribution-review-bots) |
+| Re-presenting a wake nobody acknowledged | [Wake acknowledgement deadline](#wake-acknowledgement-deadline-configwake-ack-deadline) |
 | Stopping idle workers while a PR awaits review, and cleanup on merge | [Park on review](#park-on-review) |
 | Disk reclaimed from a finished task's pool slot | [Pool slot reclaim](#pool-slot-reclaim-configreclaim-pool-slots) |
 | Per-run overrides and tuning | [Environment variables](#environment-variables) |
@@ -826,6 +827,20 @@ At the bound, the alert names elapsed busy seconds and the deferred doorbell cou
 This does not mark the instruction read or handled.
 `bin/fm-task-inbox-lib.sh` owns the durable record and legacy-record transition.
 The flag is a home-local preference and is not inherited by secondmate homes.
+
+## Wake acknowledgement deadline (config/wake-ack-deadline)
+
+By default a wake a handling turn has presented but never acknowledged holds its recovery episode open with no time bound.
+Every later watcher cycle then treats that episode as being handled, so its queued rows are never presented again, and a handling marker with nothing left queued stays in place until someone removes it.
+Create the optional local, gitignored regular file `config/wake-ack-deadline` containing a positive whole number of seconds to bound that wait.
+An absent, empty, zero, or non-numeric value keeps the unbounded default.
+Choose a value comfortably longer than the longest legitimate handling turn, because a turn still running when the deadline passes is re-presented too.
+Once an unacknowledged episode is older than the deadline and rows are still queued, the next watcher poll announces that same episode again as a `check: rearm-resurface` recovery wake.
+The re-present keeps the episode's generation, so the acknowledgement command the first presentation printed still works, and it repeats at most once per deadline while the wake stays unacknowledged.
+A handling episode older than the deadline with nothing queued is retired, since no row can be lost by doing so.
+The deadline never consumes a row and never acknowledges a wake as handled: only a sequence-bound `bin/fm-wake-drain.sh --ack-through` acknowledgement does that, and a downtime episode with nothing queued is left in place because it records a real watcher gap.
+The flag is a home-local preference and is not inherited by secondmate homes.
+[`watcher-continuity.md`](watcher-continuity.md#unacknowledged-episodes) owns the recovery contract.
 
 ## Explicit PR follows (config/pr-follow)
 
