@@ -1,0 +1,19 @@
+=== shape=object mode=missing-task rc=1 main_unchanged=yes
+REFUSED: record replay: orchestrator/tasks.json: task entry (entry 'record-bad') has no non-empty string task field: {"note": "no task", "task": ""}
+
+=== shape=object mode=dup rc=1 main_unchanged=yes
+REFUSED: record replay: orchestrator/tasks.json: duplicate task id(s) in task index: 'local-task'
+
+=== shape=array mode=missing-task rc=1 main_unchanged=yes
+REFUSED: record replay: orchestrator/tasks.json: task entry (entry 3) has no non-empty string id field: {"note": "no task"}
+
+=== shape=array mode=dup rc=1 main_unchanged=yes
+REFUSED: record replay: orchestrator/tasks.json: duplicate task id(s) in task index: 'lane-one'
+
+=== shape=wrapped mode=missing-task rc=1 main_unchanged=yes
+REFUSED: record replay: orchestrator/tasks.json: task entry (entry 3) has no non-empty string id field: {"note": "no task id"}
+
+=== shape=wrapped mode=dup rc=1 main_unchanged=yes
+REFUSED: record replay: orchestrator/tasks.json: duplicate task id(s) in task index: 'lane-one'
+
+=== control valid array index rc=0 main_moved=yes

@@ -1,0 +1,5 @@
+1..3
+ok - evidence driven
+ok - both task-index shapes refuse foreign loss, rewriting, malformed entries, duplicate task names and conflicting own entries with reasons
+ok - keyed objects and plain arrays append or replace by task name, preserving every other byte and proving containment
+FM_TEST_COMPLETE
