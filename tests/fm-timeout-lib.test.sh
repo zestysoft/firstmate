@@ -482,7 +482,8 @@ rc=0" "$name: success lost its output or status"
     assert_equals "$out" "rc=7" "$name: a failure lost its status"
     out=$(run_external "$bin" "fm_run_timed 5 sh -c 'kill -KILL \$\$'")
     assert_contains "$out" "_: line 4: " "$name: the command's own SIGKILL lost Bash's message line"
-    assert_contains "$out" 'Killed: 9' "$name: the command's own SIGKILL lost Bash's message"
+    # Bash words the signal as "Killed: 9" on macOS and plain "Killed" on Linux.
+    assert_contains "$out" 'Killed' "$name: the command's own SIGKILL lost Bash's message"
     assert_contains "$out" "rc=137" "$name: the command's own SIGKILL read as the bound"
     out=$(run_external "$bin" "fm_run_timed 5 fm-no-such-command-xyz")
     assert_equals "$out" "_: line 4: fm-no-such-command-xyz: command not found
