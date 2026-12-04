@@ -1228,10 +1228,9 @@ fm_recovery_lock_wait() {  # <lockdir> <bound-seconds>
   fm_lock_acquire_wait "$1"
 }
 
-# Acknowledgement deadline (config/wake-ack-deadline or
-# FM_WAKE_ACK_DEADLINE_SECS; docs/configuration.md owns the setting). Off unless
-# a positive whole number of seconds is configured, so the default is the
-# unbounded wait this replaces. When on, an episode a handling turn presented
+# Acknowledgement deadline (config/wake-ack-deadline; docs/configuration.md
+# owns the setting). Off unless a positive whole number of seconds is
+# configured, so the default is the unbounded wait this replaces. When on, an episode a handling turn presented
 # but never acknowledged is not left holding the queue forever: the arm check
 # re-presents its queued rows once per deadline as a visible recovery wake on
 # the SAME generation (the outstanding acknowledgement stays valid), and a
@@ -1239,8 +1238,8 @@ fm_recovery_lock_wait() {  # <lockdir> <bound-seconds>
 # here; only a sequence-bound acknowledgement consumes them.
 FM_WAKE_ACK_DEADLINE=0
 _fm_wake_ack_deadline_load() {
-  local value=${FM_WAKE_ACK_DEADLINE_SECS:-} file="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/wake-ack-deadline"
-  if [ -z "$value" ] && [ -f "$file" ] && [ ! -L "$file" ]; then
+  local value='' file="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/wake-ack-deadline"
+  if [ -f "$file" ] && [ ! -L "$file" ]; then
     IFS= read -r value < "$file" || true
   fi
   case "$value" in ''|*[!0-9]*) value=0 ;; esac
