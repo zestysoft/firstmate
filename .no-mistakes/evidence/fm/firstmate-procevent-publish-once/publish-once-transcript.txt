@@ -1,0 +1,58 @@
+=== DEFAULT (config/procevent-publish-once: off) ===
+registered: demo-src (lavish)
+--- reconcile #1 (starts runner)
+reconciled: published=0 started=1 stopped=0 uncertain=0 failed=0
+captured: demo-src.1.adapter demo-src.1.result 
+queue rows: 1
+  [check] procevent:demo-src:1 | check: procevent lavish demo-src 1
+watcher-down marker: pending:downtime:62131.1796393036.fr0F0I
+--- reconcile #2
+reconciled: published=1 started=1 stopped=0 uncertain=0 failed=0
+queue rows: 2
+  [check] procevent:demo-src:1 | check: procevent lavish demo-src 1
+  [check] procevent:demo-src:1 | check: procevent lavish demo-src 1
+--- reconcile #3
+reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0
+queue rows: 3
+  [check] procevent:demo-src:1 | check: procevent lavish demo-src 1
+  [check] procevent:demo-src:1 | check: procevent lavish demo-src 1
+  [check] procevent:demo-src:1 | check: procevent lavish demo-src 1
+watcher-down marker after repeats: pending:downtime:62131.1796393036.fr0F0I (unchanged=yes)
+--- drain queue (simulate wake consumed), reconcile #4
+reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0
+queue rows: 1
+  [check] procevent:demo-src:1 | check: procevent lavish demo-src 1
+--- handled demo-src 1; drain; reconcile #5
+handled: demo-src 1
+reconciled: published=1 started=1 stopped=0 uncertain=0 failed=0
+queue rows: 1
+  [check] procevent:demo-src:2 | check: procevent lavish demo-src 2
+
+=== OPT-IN (config/procevent-publish-once: on) ===
+registered: demo-src (lavish)
+--- reconcile #1 (starts runner)
+reconciled: published=0 started=1 stopped=0 uncertain=0 failed=0
+captured: demo-src.1.adapter demo-src.1.result 
+queue rows: 1
+  [check] procevent:demo-src:1 | check: procevent lavish demo-src 1
+watcher-down marker: pending:downtime:66417.1796393042.mhwXLX
+--- reconcile #2
+reconciled: published=1 started=1 stopped=0 uncertain=0 failed=0
+queue rows: 1
+  [check] procevent:demo-src:1 | check: procevent lavish demo-src 1
+--- reconcile #3
+reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0
+queue rows: 1
+  [check] procevent:demo-src:1 | check: procevent lavish demo-src 1
+watcher-down marker after repeats: pending:downtime:66417.1796393042.mhwXLX (unchanged=yes)
+--- drain queue (simulate wake consumed), reconcile #4
+reconciled: published=2 started=1 stopped=0 uncertain=0 failed=0
+queue rows: 2
+  [check] procevent:demo-src:2 | check: procevent lavish demo-src 2
+  [check] procevent:demo-src:1 | check: procevent lavish demo-src 1
+--- handled demo-src 1; drain; reconcile #5
+handled: demo-src 1
+reconciled: published=1 started=0 stopped=0 uncertain=0 failed=0
+queue rows: 1
+  [check] procevent:demo-src:2 | check: procevent lavish demo-src 2
+
