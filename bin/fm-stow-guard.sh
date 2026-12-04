@@ -112,8 +112,11 @@ stow_write_last_stow() {
   fi
   [ -n "$current" ] || current='{}'
   tmp=$(mktemp "$STATE/.stow-guard.json.XXXXXX") || return 1
-  jq -c --argjson t "$1" '.last_stow = $t' <<<"$current" > "$tmp" \
-    && mv -f "$tmp" "$state_path" || { rm -f "$tmp"; return 1; }
+  if ! jq -c --argjson t "$1" '.last_stow = $t' <<<"$current" > "$tmp" \
+    || ! mv -f "$tmp" "$state_path"; then
+    rm -f "$tmp"
+    return 1
+  fi
 }
 
 usage() {
