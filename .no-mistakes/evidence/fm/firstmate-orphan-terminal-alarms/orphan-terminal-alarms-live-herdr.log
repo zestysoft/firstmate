@@ -1,0 +1,42 @@
+herdr: herdr 0.9.5; lab session: fm-lab-orphan-79539; lab FM_HOME: /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.cX8Tb8
+{run-worktree}/bin/backends/herdr.sh: line 4078: printf: write error: Broken pipe
+{run-worktree}/bin/backends/herdr.sh: line 4079: printf: write error: Broken pipe
+live task pane=fm-lab-orphan-79539:w1:p2  retired task pane=fm-lab-orphan-79539:w1:p3
+  (task retired1 torn down while the wait was open)
+== S1 flag ON, retired task's leftover pane goes blocked
+  config/orphan-terminal-alarms present: yes
+  wait rc=0 edge pane=w1:p3 to=blocked
+  handler exit=0 watcher stdout (wake reason): <none>
+  wake-queue stale rows: 
+  dedupe markers: .herdr-escalated-fm-lab-orphan-79539_w1_p3 
+  triage log: [2026-12-04T09:11:23-0800] absorbed push blocked (leftover endpoint, no task record): fm-lab-orphan-79539:w1:p3 
+  (task retired1 torn down while the wait was open)
+== S2 flag ON, live task's pane goes blocked
+  config/orphan-terminal-alarms present: yes
+  wait rc=0 edge pane=w1:p2 to=blocked
+  handler exit=0 watcher stdout (wake reason): stale: fm-lab-orphan-79539:w1:p2 (herdr: agent blocked - waiting on human, escalated immediately, not via wedge timer)
+  wake-queue stale rows: fm-lab-orphan-79539:w1:p2 :: stale: fm-lab-orphan-79539:w1:p2 (herdr: agent blocked - waiting on human, escalated immediately, not via wedge timer);
+  dedupe markers: .herdr-escalated-fm-lab-orphan-79539_w1_p2 
+  triage log: 
+  (task retired1 torn down while the wait was open)
+== S3 flag OFF (default), retired task's leftover pane goes blocked
+  config/orphan-terminal-alarms present: no
+  wait rc=0 edge pane=w1:p3 to=blocked
+  handler exit=0 watcher stdout (wake reason): stale: fm-lab-orphan-79539:w1:p3 (herdr: agent blocked - waiting on human, escalated immediately, not via wedge timer)
+  wake-queue stale rows: fm-lab-orphan-79539:w1:p3 :: stale: fm-lab-orphan-79539:w1:p3 (herdr: agent blocked - waiting on human, escalated immediately, not via wedge timer);
+  dedupe markers: .herdr-escalated-fm-lab-orphan-79539_w1_p3 
+  triage log: 
+== S4 flag OFF (default), live task's pane goes blocked
+  config/orphan-terminal-alarms present: no
+  wait rc=0 edge pane=w1:p2 to=blocked
+  handler exit=0 watcher stdout (wake reason): stale: fm-lab-orphan-79539:w1:p2 (herdr: agent blocked - waiting on human, escalated immediately, not via wedge timer)
+  wake-queue stale rows: fm-lab-orphan-79539:w1:p2 :: stale: fm-lab-orphan-79539:w1:p2 (herdr: agent blocked - waiting on human, escalated immediately, not via wedge timer);
+  dedupe markers: .herdr-escalated-fm-lab-orphan-79539_w1_p2 
+  triage log: 
+== S5 flag ON, task with meta still present (owned) goes blocked, other task retired
+  config/orphan-terminal-alarms present: yes
+  wait rc=0 edge pane=w1:p2 to=blocked
+  handler exit=0 watcher stdout (wake reason): stale: fm-lab-orphan-79539:w1:p2 (herdr: agent blocked - waiting on human, escalated immediately, not via wedge timer)
+  wake-queue stale rows: fm-lab-orphan-79539:w1:p2 :: stale: fm-lab-orphan-79539:w1:p2 (herdr: agent blocked - waiting on human, escalated immediately, not via wedge timer);
+  dedupe markers: .herdr-escalated-fm-lab-orphan-79539_w1_p2 
+  triage log: 
