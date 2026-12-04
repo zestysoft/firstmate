@@ -13,7 +13,9 @@ wrappers with exactly one task array. Keyed records identify this task by a
 non-empty string `task`; metadata and historical records without that field
 are opaque. Other records may share a task name, but this task must match at
 most one record. Arrays use `task` when present, otherwise legacy `id`, and
-require unique names. Neither record keys nor positions identify this task.
+require unique names. Refusals name the index file and either the entry
+lacking a task field or the repeated id. Neither record keys nor positions
+identify this task.
 Only this task's entry may change; other entries and wrapper fields must
 match the base. The line's bytes are retained, including other objects' spelling.
 Conflicting versions of this task's own entry refuse rather than guessing.
@@ -142,34 +144,40 @@ def index(raw, path):
         refuse(f'{path}: malformed task index: {error}')
     if isinstance(obj, list):
         shape = ('array', None)
-        tasks = obj
+        tasks = list(enumerate(obj, 1))
     elif isinstance(obj, dict):
         if (all(isinstance(value, dict) for value in obj.values()) or
                 any(isinstance(value, dict) and 'task' in value for value in obj.values())):
             shape = ('object', None)
-            tasks = [value for value in obj.values()
+            tasks = [(repr(key), value) for key, value in obj.items()
                      if isinstance(value, dict) and 'task' in value]
         else:
             arrays = [key for key, value in obj.items() if isinstance(value, list)]
             if len(arrays) != 1:
                 refuse(f'{path}: task index record values must be objects, or a wrapper must have exactly one task array')
             shape = ('wrapped', arrays[0])
-            tasks = obj[arrays[0]]
+            tasks = list(enumerate(obj[arrays[0]], 1))
     else:
         refuse(f'{path}: task index must be a JSON object or array')
 
-    def identity(value):
+    def brief(value):
+        shown = json.dumps(value, sort_keys=True)
+        return shown if len(shown) <= 120 else shown[:117] + '...'
+
+    def identity(value, where=None):
+        place = f' (entry {where})' if where is not None else ''
         if not isinstance(value, dict):
-            refuse(f'{path}: task entry must be an object')
+            refuse(f'{path}: task entry{place} must be an object: {brief(value)}')
         field = 'task' if shape[0] == 'object' or 'task' in value else 'id'
         name = value.get(field)
         if not isinstance(name, str) or not name.strip():
-            refuse(f'{path}: every task entry needs a non-empty string {field}')
+            refuse(f'{path}: task entry{place} has no non-empty string {field} field: {brief(value)}')
         return name
 
-    names = [identity(value) for value in tasks]
-    if names.count(task) > 1 or (shape[0] != 'object' and len(set(names)) != len(names)):
-        refuse(f'{path}: duplicate task name or id')
+    names = [identity(value, place) for place, value in tasks]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if names.count(task) > 1 or (shape[0] != 'object' and repeated):
+        refuse(f'{path}: duplicate task id(s) in task index: ' + ', '.join(repr(name) for name in (repeated if shape[0] != 'object' else [task])))
     # Walk original tokens, retaining the key and colon too for keyed records.
     # Splicing only the own span preserves all other line bytes verbatim.
     decoder = json.JSONDecoder()

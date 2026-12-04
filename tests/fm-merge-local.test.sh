@@ -1524,18 +1524,28 @@ PYFIX
       case "$mode" in
         drop|rewrite|reformat) expected='lane-one' ;;
         missing-name) expected='branch has no entry for task local-task' ;;
-        empty-name|non-string-name) expected='non-empty string' ;;
-        duplicate) expected='duplicate task' ;;
+        empty-name|non-string-name) expected="$TINDEX: task entry" ;;
+        duplicate)
+          if [ "$shape" = object ]; then expected="duplicate task id(s) in task index: 'local-task'"; else expected="duplicate task id(s) in task index: 'lane-one'"; fi
+          ;;
         duplicate-key|collision) expected='duplicate JSON key' ;;
         metadata-drop|metadata-rewrite) expected='reports' ;;
         syntax) expected='malformed task index' ;;
         invalid-root) expected='task index must be a JSON object or array' ;;
         invalid)
-          if [ "$shape" = object ]; then expected='branch has no entry for task local-task'; else expected='task entry must be an object'; fi
+          if [ "$shape" = object ]; then expected='branch has no entry for task local-task'; else expected='must be an object'; fi
           ;;
         conflict) expected='conflicting entry for task local-task' ;;
       esac
       assert_contains "$out" "$expected" "$shape $mode refusal omitted reason"
+      case "$mode" in
+        empty-name|non-string-name)
+          assert_contains "$out" 'has no non-empty string task field' "$shape $mode refusal did not name the missing task field"
+          assert_contains "$out" '"value": "own"' "$shape $mode refusal did not show the offending entry"
+          if [ "$shape" = object ]; then expected="task entry (entry 'record-own')"; else expected='task entry (entry 2)'; fi
+          assert_contains "$out" "$expected" "$shape $mode refusal did not name the offending entry's place in the file"
+          ;;
+      esac
       [ "$(git -C "$PROJ" rev-parse HEAD)" = "$BASE" ] || fail "$shape $mode moved line"
       cmp "$CASE/line-index" "$PROJ/$TINDEX" || fail "$shape $mode changed line index"
       cmp "$CASE/line-note" "$PROJ/$HOFF" || fail "$shape $mode changed line handover"
