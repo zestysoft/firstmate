@@ -4476,7 +4476,8 @@ test_changed_pause_or_generation_discards_old_producer() {
       touch "$dir/release"; wait "$producer"
     fi
     producer_round "$dir" absorb FM_PAUSE_RESURFACE_SECS=999 || fail "$change change disturbed the new wait"
-    [ "$(redrive_inbox_count "$state")" -eq 0 ] || fail "old producer exit escaped its $change scope"
+    [ "$(redrive_inbox_count "$state")" -eq 0 ] \
+      || fail "old producer exit escaped its $change scope: $(cat "$state"/redrive.inbox/*.msg 2>/dev/null | tr '\n' ' ' | cut -c1-400)"
   done
   pass 'a replacement pause or launch generation cannot reuse an old producer completion'
 }
