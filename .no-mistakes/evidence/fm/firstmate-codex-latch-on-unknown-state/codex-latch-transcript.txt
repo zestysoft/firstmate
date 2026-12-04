@@ -1,0 +1,66 @@
+##### S1: flag OFF (default) - Codex local-only ship done
+=== flag off, codex done ===
+$ FM_HOME=$LAB bin/fm-crew-state.sh offdone   (config/done-head-latch: absent)
+status: done: ready in branch fm/offdone
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified)
+exit=0
+worktree HEAD: 1c76ae1c46afcfc540fbf3bd7ba8ab21b92a11f3
+meta local_done_head: <none>
+
+##### S2: flag ON - Codex proven ship done
+=== flag on, codex proven done ===
+$ FM_HOME=$LAB bin/fm-crew-state.sh ondone   (config/done-head-latch: present)
+status: done: ready in branch fm/ondone
+state: done · source: status-log · ready in branch fm/ondone · harness state unavailable (unknown codex-unverified)
+exit=0
+worktree HEAD: 1c76ae1c46afcfc540fbf3bd7ba8ab21b92a11f3
+meta local_done_head: local_done_head=1c76ae1c46afcfc540fbf3bd7ba8ab21b92a11f3
+
+--- re-read (idempotent) ---
+state: done · source: status-log · ready in branch fm/ondone · harness state unavailable (unknown codex-unverified)
+1
+
+##### S3: flag ON - Codex working line
+=== flag on, codex working ===
+$ FM_HOME=$LAB bin/fm-crew-state.sh onwork   (config/done-head-latch: present)
+status: working: still implementing
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified)
+exit=0
+worktree HEAD: 2be386ef2d26c75edc7e868f5f1bd02fcd3a5d21
+meta local_done_head: <none>
+
+##### S4: flag ON - Codex done whose named head the project never received
+=== flag on, codex unproven done ===
+$ FM_HOME=$LAB bin/fm-crew-state.sh onunproven   (config/done-head-latch: present)
+status: done: ready in branch fm/onunproven
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified) · done claim refused: named head 2be386ef2d26c75edc7e868f5f1bd02fcd3a5d21 is unreachable outside the worker copy
+exit=0
+worktree HEAD: 2be386ef2d26c75edc7e868f5f1bd02fcd3a5d21
+meta local_done_head: <none>
+
+##### S5: flag ON - Codex done but worker window gone
+=== flag on, codex window gone ===
+$ FM_HOME=$LAB bin/fm-crew-state.sh ongone   (config/done-head-latch: present)
+status: done: ready in branch fm/ongone
+state: unknown · source: none · backend target gone: fm:fm-ongone
+exit=0
+worktree HEAD: f08ae0b0d7d3f552b254d28f89297b4020cb3ea8
+meta local_done_head: <none>
+
+##### S6: flag ON - other harnesses (kimi, claude) with done line
+=== flag on, kimi done ===
+$ FM_HOME=$LAB bin/fm-crew-state.sh onkimi   (config/done-head-latch: present)
+status: done: ready in branch fm/onkimi
+state: unknown · source: pane · harness state unavailable (unknown kimi-unverified)
+exit=0
+worktree HEAD: f08ae0b0d7d3f552b254d28f89297b4020cb3ea8
+meta local_done_head: <none>
+
+=== flag on, claude done ===
+$ FM_HOME=$LAB bin/fm-crew-state.sh onclaude   (config/done-head-latch: present)
+status: done: ready in branch fm/onclaude
+state: unknown · source: pane · harness state unavailable (unknown missing)
+exit=0
+worktree HEAD: f08ae0b0d7d3f552b254d28f89297b4020cb3ea8
+meta local_done_head: <none>
+
