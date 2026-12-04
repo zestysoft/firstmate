@@ -1,0 +1,14 @@
+pane_current_command=claude
+=== Round 0: first watcher reports the new paused: declaration as a status signal
+watcher exited rc=0
+--- watcher output:
+signal: /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.GjCbwR/state/gate.status
+---
+acked wake seq=2
+=== Round 1: live claude pane, unreadable state, idle prompt, declared paused: wait (20s)
+watcher exited rc=0
+--- watcher output:
+stale: lab:dialog
+---
+pause markers: .paused-rechecked-v3.2b41da101cc0497dfd592132c84b6e385ff9597ab2d90335be1b7f420acaf61e .paused-resurfaced-v3.2b41da101cc0497dfd592132c84b6e385ff9597ab2d90335be1b7f420acaf61e .paused-v3.2b41da101cc0497dfd592132c84b6e385ff9597ab2d90335be1b7f420acaf61e 
+lab torn down

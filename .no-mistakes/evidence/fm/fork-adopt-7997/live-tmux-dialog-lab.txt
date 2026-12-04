@@ -1,0 +1,29 @@
+pane_current_command=claude
+=== Round 0: first watcher reports the new paused: declaration as a status signal
+watcher exited rc=0
+--- watcher output:
+signal: /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.jXUh8M/state/gate.status
+---
+acked wake seq=2
+=== Round 1: live claude pane, unreadable state, idle prompt, declared paused: wait (20s)
+watcher still running after 20s (killed): silent
+--- watcher output:
+---
+pause markers: .paused-rechecked-v3.2b41da101cc0497dfd592132c84b6e385ff9597ab2d90335be1b7f420acaf61e .paused-v3.2b41da101cc0497dfd592132c84b6e385ff9597ab2d90335be1b7f420acaf61e 
+=== Round 2: Claude background-task exit picker now appears in the real pane
+--- real pane capture:
+Background work is running
+❯ 1. Exit and stop tasks
+Enter to confirm · Esc to cancel
+watcher exited rc=0
+--- watcher output:
+stale: lab:dialog (blocked-on-prompt: Claude background-task exit picker)
+---
+stale wakes queued: 1
+acked wake seq=3
+=== Round 3: dialog still showing, successor watcher (20s) must not re-alarm inside cadence
+watcher still running after 20s (killed): silent
+--- watcher output:
+---
+stale wakes queued after ack: 0
+lab torn down
