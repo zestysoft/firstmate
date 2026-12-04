@@ -186,6 +186,30 @@ check("a restarted session asks from the stored stow age", () => {
   h.fire("agent_settled");
   assert.deepEqual(h.sent, [ASK_AGE(1)], "the age clock does not restart with the session");
 });
+
+{
+  // Pi 1.5.2 refuses (and only logs) a prompt submitted while a manual /compact
+  // is still in progress; the held compaction must still deliver its stow ask.
+  const handlers = new Map<string, Function>();
+  const sent: string[] = [];
+  let compacting = true;
+  const pi: any = {
+    on: (name: string, fn: Function) => handlers.set(name, fn),
+    sendUserMessage: (text: string) => { if (!compacting) sent.push(text); },
+  };
+  registerStowGuard(pi, { gate: () => gate, owns: () => true, now: () => 1_000_000 });
+  const ctx: any = {
+    cwd: "/x", isIdle: () => !compacting,
+    getContextUsage: () => ({ tokens: 5500, contextWindow: 10000, percent: 55 }),
+  };
+  handlers.get("session_start")!({}, ctx);
+  assert.deepEqual(handlers.get("session_before_compact")!({ reason: "manual" }, ctx), { cancel: true });
+  await new Promise((r) => setTimeout(r, 250));
+  compacting = false;
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(sent, [ASK_HOLD], "the hold ask is delivered after the manual compaction ends");
+  console.log("pass\ta manual compaction hold still delivers its ask after the compaction ends");
+}
 TS
 ); then
   fail "stow guard extension assertions failed"

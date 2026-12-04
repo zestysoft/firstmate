@@ -15,6 +15,8 @@ export type StowGate = { tokens: number | null; percent: number | null; hours: n
 // session is worse than a lost note.
 export const HARD_LIMIT_PERCENT = 90;
 const AGE_REASK_SECONDS = 3600;
+const IDLE_WAIT_MS = 100;
+const IDLE_WAIT_TRIES = 50;
 
 export const ASK_CONTEXT =
   "fm-stow-guard: context is near auto-compaction. Run the /stow skill now (full pass), then continue the turn you were in.";
@@ -68,6 +70,16 @@ export function registerStowGuard(pi: ExtensionAPI, options: {
       void Promise.resolve(pi.sendUserMessage(text, { deliverAs: "followUp" })).catch(() => {});
     } catch { /* A failed ask never blocks the session. */ }
   };
+  // Pi refuses a prompt submitted while a manual /compact is still running, so
+  // that hold's ask waits until the cancelled compaction has left the session idle.
+  const sendWhenIdle = (ctx: ExtensionContext, text: string, tries = IDLE_WAIT_TRIES): void => {
+    setTimeout(() => {
+      let idle = true;
+      try { idle = ctx.isIdle(); } catch { /* Unknown state: just ask. */ }
+      if (idle || tries <= 0) send(text);
+      else sendWhenIdle(ctx, text, tries - 1);
+    }, IDLE_WAIT_MS);
+  };
   const active = (ctx: ExtensionContext): StowGate | undefined => {
     try { return options.owns(ctx) ? options.gate() : undefined; } catch { return undefined; }
   };
@@ -118,7 +130,7 @@ export function registerStowGuard(pi: ExtensionAPI, options: {
       send(ASK_AGE(gate.hours));
     }
   });
-  pi.on("session_before_compact", (_event, ctx) => {
+  pi.on("session_before_compact", (event, ctx) => {
     const gate = active(ctx);
     if (!gate || held) return;
     const usage = readUsage(ctx);
@@ -127,7 +139,8 @@ export function registerStowGuard(pi: ExtensionAPI, options: {
     enter();
     if (stowed) return;
     held = true;
-    send(ASK_HOLD);
+    if (event.reason === "manual") sendWhenIdle(ctx, ASK_HOLD);
+    else send(ASK_HOLD);
     return { cancel: true };
   });
 }
