@@ -1,0 +1,93 @@
+## fm-spawn.sh output
+fm-gate-refuse: gate agent lifecycle permitted only against lab home /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.AC3W7S
+warning: /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.AC3W7S/data/codexlive-dropped/launch-brief.md records no ship branch; defaulting to legacy branch fm/codexlive-dropped
+warning: /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.AC3W7S/data/codexlive-dropped/launch-brief.md records no delivery contract line (scaffolded before ship briefs recorded one); launching on the explicit --mode local-only - confirm its definition of done matches
+notice: codexlive-dropped ships mode=local-only while the standing posture for project is no-mistakes - less rigor than the captain's standing posture; proceed only on a current explicit captain instruction or an intake judgment you can state
+spawned codexlive-dropped harness=codex kind=ship mode=local-only yolo=off window=firstmate:fm-codexlive-dropped worktree=/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.AC3W7S/proj/wt
+rc=0
+
+## every tmux call fm-spawn made against the lab socket (truncated to 200 chars)
+tmux display-message -p -t $0 #S
+tmux list-windows -t firstmate -F #{window_name}
+tmux new-window -dP -F #{window_id} -t firstmate: -n fm-codexlive-dropped -c /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.AC3W7S/proj/project
+tmux set-window-option -t @1 automatic-rename off
+tmux set-window-option -t @1 allow-rename off
+tmux send-keys -t @1 cd '/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.AC3W7S/proj/wt' Enter
+tmux display-message -p -t @1 #{pane_current_path}
+tmux display-message -p -t @1 #{pane_current_path}
+tmux display-message -p -t @1 #{pane_current_path}
+tmux send-keys -t @1 cd -- '/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.AC3W7S/proj/wt' Enter
+tmux display-message -p -t @1 #{pane_current_path}
+tmux list-windows -t =firstmate -F #{window_name}
+tmux list-windows -t =firstmate -F #{window_name}
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -40
+tmux send-keys -t firstmate:fm-codexlive-dropped export GOTMPDIR=/tmp/fm-codexlive-dropped/gotmp Enter
+tmux send-keys -t firstmate:fm-codexlive-dropped export COMPACT_ADVISER_DISABLE=1 Enter
+tmux send-keys -t firstmate:fm-codexlive-dropped export FM_TASK_ID=codexlive-dropped Enter
+tmux send-keys -t firstmate:fm-codexlive-dropped -l . '/tmp/fm-codexlive-dropped+cda07885cea4d598e7e8e83c81d48ce0fad3f39d14d78eb8f372d84deb13a6fa/launch.s1796355774.13251.24520.sh'
+tmux list-windows -t =firstmate -F #{window_name}
+tmux send-keys -t firstmate:fm-codexlive-dropped Enter
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux display-message -p -t firstmate:fm-codexlive-dropped #{cursor_y}
+tmux capture-pane -e -p -t firstmate:fm-codexlive-dropped -S 0 -E -
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux display-message -p -t firstmate:fm-codexlive-dropped #{cursor_y}
+tmux capture-pane -e -p -t firstmate:fm-codexlive-dropped -S 0 -E -
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400
+tmux capture-pane -p -t firstmate:fm-codexlive-dropped -S -400

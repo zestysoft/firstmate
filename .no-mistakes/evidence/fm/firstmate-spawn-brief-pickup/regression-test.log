@@ -1,0 +1,14 @@
+1..11
+ok - a busy codex worker is confirmed without any typing
+ok - an idle composer above a brief-bearing transcript is not a dropped brief
+ok - a worker-written status line proves pickup even at an idle composer
+ok - a dropped brief gets one pointer and the spawn then succeeds
+ok - the dropped brief is recovered whichever placeholder codex rotates in
+ok - a second failure refuses with a failed status after one retry
+ok - an unprovable pane (startup dialog) receives no keys
+ok - a bare shell prompt, with or without codex's banner above it, receives no pointer
+ok - a blank capture leaves the spawn exactly as before
+ok - a raw launch command bypasses the pickup gate
+ok - FM_CODEX_PICKUP_POLLS=0 turns the gate off
+FM_TEST_COMPLETE
+bash tests/fm-spawn-codex-brief-pickup.test.sh  22.29s user 37.43s system 44% cpu 2:15.66 total
