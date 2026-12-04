@@ -5988,6 +5988,92 @@ opencode2_wait_for_delivery() {
   opencode2_turn_started
 }
 
+# Codex carries its brief as the launch command's positional prompt, so there is
+# no send step to confirm, yet a worker can come up at its idle composer with
+# the prompt never consumed: no transcript, no status line, and a pane that
+# still looks alive. Codex has no semantic busy source (bin/fm-busy-lib.sh), so
+# this post-launch gate reads independent signals and lets ANY carry the
+# positive verdict: the delivery busy footer (a turn is running), brief text in
+# the pane transcript, or a worker-written status line (the brief was acted on,
+# even if the turn already ended). Only a pane that the shared
+# composer classifier reads `empty` on every poll of a settle window, with none
+# of that evidence and codex's own `Ask Codex to do anything` placeholder on
+# screen (so a launch that died to a bare shell prompt is never typed into), is the failure; anything else - a modal, a blank or
+# unreadable capture, a busy turn - is inconclusive and proceeds exactly as
+# before, because `empty` is the one verdict that authorizes typing into the
+# session and a modal must never receive that Enter. The one recovery is the
+# kimi/rovo brief pointer typed into the proven-idle composer, once; a second
+# failure refuses the spawn. A relaunch reuses this same launch path, so it
+# is covered with no second implementation.
+codex_capture() {
+  fm_backend_capture "$BACKEND" "$T" 400 "$W" 2>/dev/null || true
+}
+
+codex_status_lines() {
+  local n=0
+  [ ! -f "$STATE/$ID.status" ] || n=$(wc -l <"$STATE/$ID.status") || n=0
+  printf '%s' "${n//[[:space:]]/}"
+}
+
+# Up to three distinctive brief lines (first two and last), stripped of the
+# invisible envelope character and cut short enough that a wrapped row still
+# holds them whole.
+codex_brief_samples() {
+  [ -r "$BRIEF_REAL" ] || return 0
+  LC_ALL=C grep -a -v '^[[:space:]]*$' "$BRIEF_REAL" 2>/dev/null |
+    LC_ALL=C sed -e 's/\xe2\x81\xa3//g' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' |
+    awk 'NR<=2 { print; next } { last=$0 } END { if (last != "") print last }' |
+    cut -c1-40 | awk 'length($0) >= 12'
+}
+
+codex_pickup_evidence() { # <plain-pane-capture>
+  local pane=$1 sample
+  printf '%s\n' "$pane" | fm_busy_lines_match codex && return 0
+  [ "$(codex_status_lines)" -gt "${CODEX_STATUS_BASE:-0}" ] && return 0
+  while IFS= read -r sample; do
+    [ -n "$sample" ] || continue
+    printf '%s\n' "$pane" | grep -Fq -- "$sample" && return 0
+  done < <(codex_brief_samples)
+  return 1
+}
+
+# codex_wait_for_pickup [pointer-proves]: 0 = picked up or inconclusive,
+# 2 = proven idle with the brief never consumed. With pointer-proves, the typed
+# recovery pointer showing in the pane also counts as pickup.
+codex_wait_for_pickup() {
+  local pane i=0 idle=0
+  local max=${FM_CODEX_PICKUP_POLLS:-60} interval=${FM_CODEX_POLL_INTERVAL:-0.5}
+  local need=${FM_CODEX_PICKUP_IDLE_POLLS:-24}
+  while [ "$i" -lt "$max" ]; do
+    pane=$(codex_capture)
+    # A real pane always shows at least the launch line; a blank first read
+    # means this backend cannot show the pane, so there is nothing to judge.
+    if [ "$i" -eq 0 ] && [ -z "${pane//[[:space:]]/}" ]; then
+      return 0
+    fi
+    codex_pickup_evidence "$pane" && return 0
+    if [ "${1:-}" = pointer-proves ] && printf '%s\n' "$pane" | grep -Fq 'Read the brief at'; then
+      return 0
+    fi
+    if printf '%s\n' "$pane" | grep -Fq 'Ask Codex to do anything' &&
+      [ "$(fm_backend_composer_state "$BACKEND" "$T" "$W" 2>/dev/null)" = empty ]; then
+      idle=$((idle + 1))
+      [ "$idle" -lt "$need" ] || return 2
+    else
+      idle=0
+    fi
+    i=$((i + 1))
+    [ "$i" -ge "$max" ] || sleep "$interval"
+  done
+  return 0
+}
+
+codex_spawn_fail() { # <detail>
+  printf '%s\n' "$(status_stamp_line "failed: $1")" >>"$STATE/$ID.status"
+  echo "error: $1; inspect window $T" >&2
+  rovo_endpoint_cleanup
+}
+
 # agy carries its brief on the launch command, so it needs no delivery gate,
 # but a worktree agy does not trust parks the TUI on the folder-trust dialog
 # and an unanswered dialog sends the turn into agy's scratch directory instead
@@ -8290,6 +8376,31 @@ if [ "$HARNESS" = opencode ] && [ "$OPENCODE_MAJOR" -ge 2 ]; then
     echo "error: opencode $OPENCODE_VERSION did not start the brief turn; inspect window $T" >&2
     rovo_endpoint_cleanup
     exit 1
+  fi
+fi
+if [ "$HARNESS" = codex ] && [ "$RAW_LAUNCH" -eq 0 ] && [ "$BACKEND" != t3code ] &&
+  [ "${FM_CODEX_PICKUP_POLLS:-60}" -gt 0 ]; then
+  CODEX_STATUS_BASE=$(codex_status_lines)
+  codex_pickup_rc=0
+  codex_wait_for_pickup || codex_pickup_rc=$?
+  if [ "$codex_pickup_rc" -eq 2 ]; then
+    # Proven idle composer, brief never consumed: type the kimi/rovo pointer
+    # once, then require positive proof. One retry only.
+    CODEX_POINTER="Read the brief at $BRIEF_REAL and follow it exactly."
+    echo "warning: codex worker $ID came up at its idle prompt without taking its brief; delivering the brief pointer once" >&2
+    if ! CODEX_SUBMIT_VERDICT=$(fm_backend_send_text_submit \
+      "$BACKEND" "$T" "$CODEX_POINTER" "${FM_CODEX_SUBMIT_RETRIES:-3}" \
+      "${FM_CODEX_SUBMIT_SLEEP:-${FM_CODEX_POLL_INTERVAL:-0.5}}" "${FM_CODEX_SUBMIT_SETTLE:-0}" "$W") ||
+      [ "$CODEX_SUBMIT_VERDICT" = send-failed ]; then
+      codex_spawn_fail "codex came up at its idle prompt without taking its brief, and the brief pointer could not be submitted"
+      exit 1
+    fi
+    codex_pickup_rc=0
+    codex_wait_for_pickup pointer-proves || codex_pickup_rc=$?
+    if [ "$codex_pickup_rc" -eq 2 ]; then
+      codex_spawn_fail "codex stayed at its idle prompt after its brief was delivered a second time"
+      exit 1
+    fi
   fi
 fi
 if [ "$HARNESS" = agy ]; then

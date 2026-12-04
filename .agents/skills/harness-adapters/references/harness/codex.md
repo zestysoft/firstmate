@@ -23,6 +23,14 @@ A directory trust dialog appears on the first run for a repository root: "Do you
 Accept it with Enter and verify the instructions begin processing.
 The decision persists for the repository in the launch's `CODEX_HOME`, so later worktrees of the same project skip it, while a worker launched on another [declared Codex account](../../../../../docs/configuration.md#several-codex-accounts-configcodex-accounts) asks once more in that account's home.
 
+## Launch pickup
+
+The brief rides the launch command as codex's positional prompt, so nothing in the launch confirms codex consumed it.
+A worker can come up at its idle `Ask Codex to do anything` composer with the prompt never taken: no transcript, no status line, and a pane that still looks alive.
+`bin/fm-spawn.sh`'s codex pickup gate (its comment above `codex_wait_for_pickup` owns the evidence rules) types the brief pointer once into a pane it proves idle and refuses the spawn if that also fails.
+Anything it cannot prove, such as a startup dialog or a blank capture, is left untouched, and `FM_CODEX_PICKUP_POLLS=0` turns the gate off.
+Its portable regression drives the real spawn through a scripted fake pane; the live trigger was not reproduced against the installed codex, so no verification record claims it.
+
 ## Hook trust
 
 A second dialog, "Hooks need review - N hooks are new or changed", appears whenever the machine's `~/.codex/hooks.json` or a project's own `.codex/hooks.json` carries a hook Codex has not persisted trust for.
