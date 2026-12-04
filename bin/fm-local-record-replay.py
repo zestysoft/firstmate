@@ -33,6 +33,8 @@ is already LINE, for cleanup; it never authorizes rewriting worker content.
 must have identical blob ids and modes, while shared records must contain every
 branch entry unchanged. It prints JSON with both heads and every compared path,
 mode, type and blob hash. It never creates a landing tree or grants merge authority.
+A refusal prints a second stderr line naming the exact command that repeats the
+same check with the same arguments; it moves no ref, index or checkout.
 Requires Python 3; tree-building modes also need git merge-tree --write-tree
 (Git 2.38+).
 """
@@ -515,4 +517,15 @@ if __name__ == '__main__':
         run()
     except (Refusal, ValueError, UnicodeError, OSError, IndexError, TypeError) as error:
         print('REFUSED: record replay: ' + str(error), file=sys.stderr)
+        # Name the exact re-run so a refusal never leaves the operator hunting
+        # for the check; it moves no ref, index or checkout (see the header).
+        args = sys.argv[1:]
+        for i in (0, 4):
+            if i < len(args):
+                args[i] = os.path.abspath(args[i])
+        alternates = os.environ.get('GIT_ALTERNATE_OBJECT_DIRECTORIES')
+        prefix = f'GIT_ALTERNATE_OBJECT_DIRECTORIES={shlex.quote(alternates)} ' if alternates else ''
+        print('Re-run this check (changes no ref, index or checkout): ' + prefix + 'python3 ' +
+              ' '.join(shlex.quote(a) for a in [os.path.abspath(__file__)] + args),
+              file=sys.stderr)
         sys.exit(1)

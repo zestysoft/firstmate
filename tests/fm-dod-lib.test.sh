@@ -932,6 +932,46 @@ PYINDEX
 
 test_file_proof_existing_shared_records
 
+# The cleanup file proof borrows the owning checkout's objects; its printed
+# re-run must carry them and absolute paths so a copy repeats the same refusal.
+test_file_proof_refusal_rerun_reaches_owning_objects() {
+  local repo="$TMP_ROOT/rerun-owner" wt="$TMP_ROOT/rerun-worker" head line out cmd first rerun rc=0
+  git init -q -b main "$repo"
+  printf 'base\n' > "$repo/file.txt"
+  git -C "$repo" add file.txt
+  git -C "$repo" -c user.name=t -c user.email=t@example.com commit -qm base
+  git clone -q "$repo" "$wt"
+  printf 'worker\n' > "$wt/file.txt"
+  git -C "$wt" -c user.name=t -c user.email=t@example.com commit -qam worker
+  printf 'line\n' > "$repo/file.txt"
+  git -C "$repo" -c user.name=t -c user.email=t@example.com commit -qam line
+  head=$(git -C "$wt" rev-parse HEAD)
+  line=$(git -C "$repo" rev-parse HEAD)
+  out=$(cd "$TMP_ROOT" && fm_dod_local_file_proof_in_line "$wt" "$repo" "$head" "$line" rerun-task rerun-config 2>&1) \
+    && fail "file proof accepted a lost worker change: $out"
+  first=$(printf '%s\n' "$out" | sed -n 's/^REFUSED: //p')
+  assert_contains "$first" 'record replay' "file proof refusal changed shape: $out"
+  cmd=$(printf '%s\n' "$out" | sed -n 's/^Re-run this check (changes no ref, index or checkout): //p')
+  [ -n "$cmd" ] || fail "file proof refusal printed no re-run: $out"
+  rerun=$(cd / && env -u GIT_ALTERNATE_OBJECT_DIRECTORIES bash -c "$cmd" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "copied re-run did not refuse: $rerun"
+  [ "$(printf '%s\n' "$rerun" | sed -n 's/^REFUSED: //p')" = "$first" ] \
+    || fail "copied re-run gave a different refusal: $rerun (expected: $first)"
+  out=$(cd "$TMP_ROOT" && ID=rerun-task FM_CONFIG_OVERRIDE=rerun-config fm_dod_local_content_in_line "$wt" "$repo" "$head" "$line") \
+    && fail "containment fallback accepted a lost worker change: $out"
+  first=$(printf '%s\n' "$out" | sed -n 's/.* failed (exit [0-9]*; stderr: REFUSED: \(.*\))$/\1/p')
+  cmd=$(printf '%s\n' "$out" | sed -n 's/.*; \(GIT_ALTERNATE_OBJECT_DIRECTORIES=.* --contained\) failed (exit .*/\1/p')
+  [ -n "$first" ] && [ -n "$cmd" ] || fail "containment fallback named no exact re-run: $out"
+  rc=0
+  rerun=$(cd / && env -u GIT_ALTERNATE_OBJECT_DIRECTORIES bash -c "$cmd" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "copied containment re-run did not refuse: $rerun"
+  [ "$(printf '%s\n' "$rerun" | sed -n 's/^REFUSED: //p')" = "$first" ] \
+    || fail "copied containment re-run gave a different refusal: $rerun (expected: $first)"
+  pass 'file proof and containment refusals print re-runs that reach the owning objects from any directory'
+}
+
+test_file_proof_refusal_rerun_reaches_owning_objects
+
 test_local_content_failure_diagnostics() {
   local repo="$TMP_ROOT/diagnostic-repo" wt="$TMP_ROOT/diagnostic-wt"
   local head line raw_status=0 reason mode fakebin real_git actual_stderr config
