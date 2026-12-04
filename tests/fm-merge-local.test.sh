@@ -2058,39 +2058,55 @@ test_per_task_records_replace_monolithic_index() {
   pass 'per-task records land when the line dropped an untouched monolithic index, and a branch edit of it still refuses'
 }
 
-# A record written before local_done_head= existed carries readiness only as a
-# stamped done line in the status log; the ship branch tip is the head.
+# A record written before local_done_head= existed (the first pinned-head
+# release, 2026-10-28, epoch 1793225799) carries readiness only as a stamped
+# done line in the status log; the ship branch tip is the head.
+legacy_done() {  # <at-epoch>
+  printf 'done [at=%s]: ready in branch fm/local-task\n' "$1" > "$HOME_DIR/state/local-task.status"
+}
+legacy_case() {  # <name>: a case whose X was committed before the release
+  make_case "$1"
+  GIT_COMMITTER_DATE=@1792000000 git -C "$WT" commit -q --amend --no-edit
+  X=$(git -C "$WT" rev-parse HEAD)
+}
 test_legacy_status_only_readiness() {
-  local now
-  now=$(( $(date +%s) + 3600 ))
-  make_case legacy-ready
-  printf 'done [at=%s]: ready in branch fm/local-task\n' "$now" > "$HOME_DIR/state/local-task.status"
+  legacy_case legacy-ready
+  legacy_done 1792003600
+  printf 'resolved: captain note\n' >> "$HOME_DIR/state/local-task.status"
   land >/dev/null || fail 'a legacy status-only ready record did not land'
   [ "$(git -C "$PROJ" rev-parse HEAD)" = "$X" ] || fail 'legacy landing did not use the branch tip'
 
-  make_case legacy-no-status
+  legacy_case legacy-no-status
   assert_refused
-  make_case legacy-not-done
-  printf 'working [at=%s]: busy\n' "$now" > "$HOME_DIR/state/local-task.status"
+  legacy_case legacy-not-done
+  printf 'working [at=1792003600]: busy\n' > "$HOME_DIR/state/local-task.status"
   assert_refused
-  make_case legacy-unstamped
+  legacy_case legacy-unstamped
   printf 'done: ready in branch fm/local-task\n' > "$HOME_DIR/state/local-task.status"
   assert_refused
   # A commit made after the ready report is a different head than was reported.
-  make_case legacy-newer-commit
-  printf 'done [at=%s]: ready in branch fm/local-task\n' "$(( $(date +%s) - 3600 ))" > "$HOME_DIR/state/local-task.status"
+  legacy_case legacy-newer-commit
+  legacy_done 1791000000
   assert_refused
   # A present but malformed head field never falls back to the status log.
-  make_case legacy-malformed
-  printf 'done [at=%s]: ready in branch fm/local-task\n' "$now" > "$HOME_DIR/state/local-task.status"
+  legacy_case legacy-malformed
+  legacy_done 1792003600
   printf 'local_done_head=%s\n' "${X:0:8}" >> "$META"
+  assert_refused
+  # A current-era done the readiness gate refused pins no head and must not
+  # land the branch tip: the worker reported Y from a detached HEAD.
+  make_case legacy-gate-refused
+  git -C "$WT" checkout -q --detach
+  git -C "$WT" commit -q --allow-empty -m Y
+  record_done "$(date +%s)" >/dev/null && fail 'an unreachable named head was accepted'
+  legacy_done "$(date +%s)"
   assert_refused
   # The current shape still names its own head, whatever the status says.
   make_case legacy-current
   printf 'working: busy\n' > "$HOME_DIR/state/local-task.status"
   record_done || fail 'done head was not accepted'
   land >/dev/null || fail 'current-shape record did not land'
-  pass 'a legacy status-only ready record lands; missing, unstamped, late-commit and malformed records still refuse'
+  pass 'a pre-release status-only ready record lands; missing, unstamped, late-commit, malformed and gate-refused records still refuse'
 }
 
 fm_test_run test_legacy_status_only_readiness test_per_task_records_replace_monolithic_index test_project_record_directory test_project_record_directory_refusals test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \

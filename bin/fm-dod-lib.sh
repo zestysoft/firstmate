@@ -955,22 +955,29 @@ fm_dod_local_done_head() {  # <meta>
   case ${#value} in 40|64) printf '%s\n' "$value" ;; *) return 1 ;; esac
 }
 
+# The commit time of the first pinned-head release (local_done_head=); a done
+# report stamped at or after it was gated by fm_dod_accept_ship_done.
+FM_DOD_PINNED_HEAD_RELEASE_EPOCH=1793225799
+
 # Legacy readiness shape (records written before local_done_head= existed, the
 # first pinned-head release): the meta carries neither local_done_head= nor
 # local_done_at=, and readiness lives only in the task's status log as a stamped
 # `done [at=<epoch>]:` line; the landed commit was then the ship branch tip.
 # Read it into the same fact the current check needs: print the ship branch tip
-# when the newest status line is a stamped done and the tip was committed at or
-# before that stamp. Anything else (a present head field, however malformed, no
-# or unstamped done, a missing branch, a commit made after the report) fails.
+# when the newest crew status line is a done stamped before that release and the
+# tip was committed at or before that stamp. Anything else (a present head
+# field, however malformed, no or unstamped done, a done stamped since the
+# release, which the gate refused or has not evaluated, a missing branch, a
+# commit made after the report) fails.
 fm_dod_legacy_local_ready_head() {  # <meta> <status-file>
   local meta=$1 sf=$2 line at proj branch tip when
   grep -q '^local_done_\(head\|at\)=' "$meta" 2>/dev/null && return 1
   [ -f "$sf" ] || return 1
-  line=$(grep -v '^[[:space:]]*$' "$sf" | tail -1) || return 1
+  line=$(last_crew_status_line "$sf") || return 1
   [ "$(status_line_verb "$line" 2>/dev/null)" = done ] || return 1
   at=$(status_line_at_epoch "$line" 2>/dev/null) || return 1
   case "$at" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$at" -lt "$FM_DOD_PINNED_HEAD_RELEASE_EPOCH" ] || return 1
   proj=$(fm_dod_meta_value "$meta" project)
   branch=$(fm_dod_meta_value "$meta" branch)
   [ -n "$proj" ] && [ -n "$branch" ] || return 1

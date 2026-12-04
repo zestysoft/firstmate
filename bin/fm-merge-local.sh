@@ -5,8 +5,8 @@
 # fm_dod_pin_local_done_head owns when a later report may move it. Missing or
 # malformed heads refuse. One legacy shape is read instead of refused: a record
 # written before local_done_head= existed (no head or stamp field in the meta)
-# whose newest status line is a stamped done and whose ship branch tip was
-# committed at or before that stamp; that tip is the head
+# whose newest status line is a done stamped before that release and whose ship
+# branch tip was committed at or before that stamp; that tip is the head
 # (fm_dod_legacy_local_ready_head). Any other legacy task must report readiness
 # again before approval.
 # While the default branch is still an ancestor of the recorded head, only that
