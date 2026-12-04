@@ -1,0 +1,7 @@
+1..5
+ok - a stale pane sitting on a terminal status is surfaced (queue + exit)
+ok - a finished-and-parked lane alarms once per record on any harness, then a redraw is absorbed with a visible log line
+ok - finished-parked: without config/finished-parked-stale-bound a redraw alarms as before
+ok - finished-and-parked exemption leaves failed and parked runs, refused reports, and later turns alarming
+ok - finished-and-parked exemption is refused, with the refusing signal logged, for open decisions, blockers, background work, and unrecognised verdicts
+FM_TEST_COMPLETE

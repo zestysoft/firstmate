@@ -1,0 +1,32 @@
+# Live lab transcript: real bin/fm-watch.sh + real bin/fm-crew-state.sh against a real tmux pane (private socket fm-lab), lab home /tmp/fm-lab.kjgBOY, ship lane 'parked', harness=claude
+# crew-state: state: done · source: status-log · ready in branch fm/parked
+== r1
+signal: /tmp/fm-lab.kjgBOY/state/parked.status
+RESULT r1: watcher exited rc=0 (woke)
+== r2
+stale: fmlab:fm-parked
+RESULT r2: watcher exited rc=0 (woke)
+== r3
+RESULT r3: watcher still running after 12s (no wake)
+== r4
+RESULT r4: watcher still running after 12s (no wake)
+== r5
+stale: fmlab:fm-parked
+RESULT r5: watcher exited rc=0 (woke)
+== r6
+RESULT r6: watcher still running after 12s (no wake)
+== r7
+stale: fmlab:fm-parked
+RESULT r7: watcher exited rc=0 (woke)
+== r8
+stale: fmlab:fm-parked
+RESULT r8: watcher exited rc=0 (woke)
+== r9
+stale: fmlab:fm-parked (blocked-on-prompt: Claude background-task exit picker)
+RESULT r9: watcher exited rc=0 (woke)
+# switch: r1-r6 config/finished-parked-stale-bound present; r5 preceded by a steered->settled busy-state turn; r7-r8 switch REMOVED; r9 switch present, pane shows background-task picker
+== .watch-triage.log
+[2026-12-04T13:00:05-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): fmlab:fm-parked
+[2026-12-04T13:00:34-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): fmlab:fm-parked
+[2026-12-04T13:01:20-0800] absorbed stale (finished and parked: crew state done from status-log, busy-state idle claude-hook, no open decision or blocker, no visible background work, first sight of this record already surfaced): fmlab:fm-parked
+[2026-12-04T13:02:11-0800] finished-and-parked exemption refused (no visible background work: the pane shows Claude background-task exit picker): parked
