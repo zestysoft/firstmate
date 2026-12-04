@@ -1711,6 +1711,41 @@ test_record_replay_preserves_new_line_only_index() {
   pass 'a configured index absent in the task base and head preserves the line file byte-for-byte'
 }
 
+test_string_only_manifest_index_lands() {
+  local manifest='{"index_schema":"pokemodz-task-directory-v1","project":"p","read_first":"a","records":"r/","record_glob":"r/*.json","job_logs":"j/","instructions":"i","legacy_proof":"l","write_contract":"w"}'
+  local out two='{"index_schema":"s","tasks":[{"id":"a"}],"labels":[]}'
+  make_case manifest-index
+  git -C "$WT" reset -q --hard "$BASE"
+  mkdir -p "$PROJ/orchestrator"
+  printf '%s\n' "$manifest" > "$PROJ/orchestrator/tasks.json"
+  git -C "$PROJ" add .
+  git -C "$PROJ" commit -qm manifest
+  git -C "$WT" reset -q --hard main
+  printf 'approved X\n' > "$WT/approved.txt"
+  git -C "$WT" add .
+  git -C "$WT" commit -qm task
+  X=$(git -C "$WT" rev-parse HEAD)
+  record_done || fail 'manifest fixture not approved'
+  out=$(land 2>&1) || fail "unchanged string-only manifest index refused: $out"
+  [ "$(git -C "$PROJ" rev-parse HEAD)" = "$X" ] || fail 'manifest landing did not fast-forward'
+  # Two list-valued fields stay ambiguous and refuse.
+  make_case manifest-two-arrays
+  git -C "$WT" reset -q --hard "$BASE"
+  mkdir -p "$PROJ/orchestrator"
+  printf '%s\n' "$two" > "$PROJ/orchestrator/tasks.json"
+  git -C "$PROJ" add .
+  git -C "$PROJ" commit -qm two
+  git -C "$WT" reset -q --hard main
+  printf 'approved X\n' > "$WT/approved.txt"
+  git -C "$WT" add .
+  git -C "$WT" commit -qm task
+  X=$(git -C "$WT" rev-parse HEAD)
+  record_done || fail 'two-array fixture not approved'
+  out=$(land 2>&1) && fail "two-array index landed: $out"
+  assert_contains "$out" 'must have exactly one task array' 'two arrays must still refuse'
+  pass 'a manifest index of only string values lands unchanged; two task arrays still refuse'
+}
+
 test_new_shared_files_fast_forward() {
   make_case new-records
   mkdir -p "$WT/orchestrator"
@@ -1963,7 +1998,7 @@ test_record_replay_freeform_markdown() {
 fm_test_run test_project_record_directory test_project_record_directory_refusals test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \
   test_identical_record_replay_losing_main_refuses test_identical_replay_preserving_main_is_ready test_identical_record_replay_requires_newer_report \
   test_different_record_replay_keeps_head test_identical_record_replay_missing_heads_refuse \
-  test_fast_forward_index_shapes_preserve_other_lanes test_record_index_shapes_preserve_other_lanes test_record_index_shapes_refuse_bad_entries test_record_replay_freeform_markdown test_record_replay_branch_race_refuses test_new_shared_files_fast_forward test_record_replay_preserves_new_line_only_index test_fast_forward_record_loss_refuses test_stale_record_replay_lands_and_contains test_record_replay_refuses_lost_lines_and_objects \
+  test_fast_forward_index_shapes_preserve_other_lanes test_record_index_shapes_preserve_other_lanes test_record_index_shapes_refuse_bad_entries test_record_replay_freeform_markdown test_record_replay_branch_race_refuses test_string_only_manifest_index_lands test_new_shared_files_fast_forward test_record_replay_preserves_new_line_only_index test_fast_forward_record_loss_refuses test_stale_record_replay_lands_and_contains test_record_replay_refuses_lost_lines_and_objects \
   test_record_replay_configuration_and_bad_records test_newer_report_of_already_landed_rebase test_two_tasks_cannot_undo_a_same_tree_landing test_branch_advance_does_not_change_approval \
   test_missing_and_malformed_head_refuse test_refused_then_accepted_landing_keeps_whole_record \
   test_change_after_hold_check_refuses \

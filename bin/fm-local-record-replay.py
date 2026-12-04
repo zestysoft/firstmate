@@ -9,7 +9,8 @@ A handover entry must be a single append-only suffix containing the exact task
 id (bounded by non-id characters), without identifying another indexed task.
 Paragraphs and headings are unrestricted. Earlier bytes are immutable. Task indexes
 are objects keyed by record name, plain arrays of task objects, or legacy
-wrappers with exactly one task array. Keyed records identify this task by a
+wrappers with exactly one task array, or manifests whose values are all strings
+(no inline task entries). Keyed records identify this task by a
 non-empty string `task`; metadata and historical records without that field
 are opaque. Other records may share a task name, but this task must match at
 most one record. Arrays use `task` when present, otherwise legacy `id`, and
@@ -145,6 +146,7 @@ def index(raw, path):
         tasks = obj
     elif isinstance(obj, dict):
         if (all(isinstance(value, dict) for value in obj.values()) or
+                (obj and all(isinstance(value, str) for value in obj.values())) or
                 any(isinstance(value, dict) and 'task' in value for value in obj.values())):
             shape = ('object', None)
             tasks = [value for value in obj.values()
