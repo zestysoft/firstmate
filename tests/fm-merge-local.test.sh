@@ -1524,18 +1524,28 @@ PYFIX
       case "$mode" in
         drop|rewrite|reformat) expected='lane-one' ;;
         missing-name) expected='branch has no entry for task local-task' ;;
-        empty-name|non-string-name) expected='non-empty string' ;;
-        duplicate) expected='duplicate task' ;;
+        empty-name|non-string-name) expected="$TINDEX: task entry" ;;
+        duplicate)
+          if [ "$shape" = object ]; then expected="duplicate task id(s) in task index: 'local-task'"; else expected="duplicate task id(s) in task index: 'lane-one'"; fi
+          ;;
         duplicate-key|collision) expected='duplicate JSON key' ;;
         metadata-drop|metadata-rewrite) expected='reports' ;;
         syntax) expected='malformed task index' ;;
         invalid-root) expected='task index must be a JSON object or array' ;;
         invalid)
-          if [ "$shape" = object ]; then expected='branch has no entry for task local-task'; else expected='task entry must be an object'; fi
+          if [ "$shape" = object ]; then expected='branch has no entry for task local-task'; else expected='must be an object'; fi
           ;;
         conflict) expected='conflicting entry for task local-task' ;;
       esac
       assert_contains "$out" "$expected" "$shape $mode refusal omitted reason"
+      case "$mode" in
+        empty-name|non-string-name)
+          assert_contains "$out" 'has no non-empty string task field' "$shape $mode refusal did not name the missing task field"
+          assert_contains "$out" '"value": "own"' "$shape $mode refusal did not show the offending entry"
+          if [ "$shape" = object ]; then expected="task entry (entry 'record-own')"; else expected='task entry (entry 2)'; fi
+          assert_contains "$out" "$expected" "$shape $mode refusal did not name the offending entry's place in the file"
+          ;;
+      esac
       [ "$(git -C "$PROJ" rev-parse HEAD)" = "$BASE" ] || fail "$shape $mode moved line"
       cmp "$CASE/line-index" "$PROJ/$TINDEX" || fail "$shape $mode changed line index"
       cmp "$CASE/line-note" "$PROJ/$HOFF" || fail "$shape $mode changed line handover"
@@ -1590,6 +1600,22 @@ PYFIX
     done
   done
   pass 'both index shapes allow approved own-entry fast-forwards and refuse foreign loss or malformed records'
+}
+
+# The refusal must print one exact command that repeats the same check without
+# moving any ref, index or checkout; run it and compare the repeated refusal.
+assert_reproduction_command() {  # <label> <output>
+  local cmd before after rerun rc=0
+  cmd=$(printf '%s\n' "$2" | sed -n 's/^Re-run this check (changes no ref, index or checkout): //p')
+  [ -n "$cmd" ] || fail "$1: refusal printed no reproduction command: $2"
+  assert_contains "$cmd" local-task "$1: reproduction command omits the task id"
+  assert_contains "$cmd" "$PROJ" "$1: reproduction command omits the project path"
+  before=$(git -C "$PROJ" for-each-ref; git -C "$PROJ" rev-parse HEAD; git -C "$PROJ" status --porcelain)
+  rerun=$(eval "$cmd" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "$1: reproduction command did not repeat the refusal"
+  assert_contains "$rerun" 'REFUSED: record replay' "$1: reproduction command gave a different verdict"
+  after=$(git -C "$PROJ" for-each-ref; git -C "$PROJ" rev-parse HEAD; git -C "$PROJ" status --porcelain)
+  [ "$before" = "$after" ] || fail "$1: reproduction command changed refs or checkout"
 }
 
 test_stale_record_replay_lands_and_contains() {
@@ -1711,6 +1737,41 @@ test_record_replay_preserves_new_line_only_index() {
   pass 'a configured index absent in the task base and head preserves the line file byte-for-byte'
 }
 
+test_string_only_manifest_index_lands() {
+  local manifest='{"index_schema":"pokemodz-task-directory-v1","project":"p","read_first":"a","records":"r/","record_glob":"r/*.json","job_logs":"j/","instructions":"i","legacy_proof":"l","write_contract":"w"}'
+  local out two='{"index_schema":"s","tasks":[{"id":"a"}],"labels":[]}'
+  make_case manifest-index
+  git -C "$WT" reset -q --hard "$BASE"
+  mkdir -p "$PROJ/orchestrator"
+  printf '%s\n' "$manifest" > "$PROJ/orchestrator/tasks.json"
+  git -C "$PROJ" add .
+  git -C "$PROJ" commit -qm manifest
+  git -C "$WT" reset -q --hard main
+  printf 'approved X\n' > "$WT/approved.txt"
+  git -C "$WT" add .
+  git -C "$WT" commit -qm task
+  X=$(git -C "$WT" rev-parse HEAD)
+  record_done || fail 'manifest fixture not approved'
+  out=$(land 2>&1) || fail "unchanged string-only manifest index refused: $out"
+  [ "$(git -C "$PROJ" rev-parse HEAD)" = "$X" ] || fail 'manifest landing did not fast-forward'
+  # Two list-valued fields stay ambiguous and refuse.
+  make_case manifest-two-arrays
+  git -C "$WT" reset -q --hard "$BASE"
+  mkdir -p "$PROJ/orchestrator"
+  printf '%s\n' "$two" > "$PROJ/orchestrator/tasks.json"
+  git -C "$PROJ" add .
+  git -C "$PROJ" commit -qm two
+  git -C "$WT" reset -q --hard main
+  printf 'approved X\n' > "$WT/approved.txt"
+  git -C "$WT" add .
+  git -C "$WT" commit -qm task
+  X=$(git -C "$WT" rev-parse HEAD)
+  record_done || fail 'two-array fixture not approved'
+  out=$(land 2>&1) && fail "two-array index landed: $out"
+  assert_contains "$out" 'must have exactly one task array' 'two arrays must still refuse'
+  pass 'a manifest index of only string values lands unchanged; two task arrays still refuse'
+}
+
 test_new_shared_files_fast_forward() {
   make_case new-records
   mkdir -p "$WT/orchestrator"
@@ -1818,6 +1879,7 @@ test_new_record_files_do_not_relax_refusals() {
     [ "$rc" -ne 0 ] || fail "$mode: unsafe record replay landed"
     assert_contains "$out" "$path" "$mode: refusal omitted examined file"
     assert_contains "$out" "$expected" "$mode: refusal omitted examined content"
+    assert_reproduction_command "$mode" "$out"
     [ "$(git -C "$PROJ" rev-parse HEAD)" = "$BASE" ] || fail "$mode: refusal moved line"
     cmp "$CASE/line-note" "$PROJ/$HOFF" || fail "$mode: refusal changed handover"
     cmp "$CASE/line-index" "$PROJ/$TINDEX" || fail "$mode: refusal changed index"
@@ -1999,7 +2061,7 @@ test_per_task_records_replace_monolithic_index() {
 fm_test_run test_per_task_records_replace_monolithic_index test_project_record_directory test_project_record_directory_refusals test_record_replay_carries_own_new_files test_new_record_files_do_not_relax_refusals \
   test_identical_record_replay_losing_main_refuses test_identical_replay_preserving_main_is_ready test_identical_record_replay_requires_newer_report \
   test_different_record_replay_keeps_head test_identical_record_replay_missing_heads_refuse \
-  test_fast_forward_index_shapes_preserve_other_lanes test_record_index_shapes_preserve_other_lanes test_record_index_shapes_refuse_bad_entries test_record_replay_freeform_markdown test_record_replay_branch_race_refuses test_new_shared_files_fast_forward test_record_replay_preserves_new_line_only_index test_fast_forward_record_loss_refuses test_stale_record_replay_lands_and_contains test_record_replay_refuses_lost_lines_and_objects \
+  test_fast_forward_index_shapes_preserve_other_lanes test_record_index_shapes_preserve_other_lanes test_record_index_shapes_refuse_bad_entries test_record_replay_freeform_markdown test_record_replay_branch_race_refuses test_string_only_manifest_index_lands test_new_shared_files_fast_forward test_record_replay_preserves_new_line_only_index test_fast_forward_record_loss_refuses test_stale_record_replay_lands_and_contains test_record_replay_refuses_lost_lines_and_objects \
   test_record_replay_configuration_and_bad_records test_newer_report_of_already_landed_rebase test_two_tasks_cannot_undo_a_same_tree_landing test_branch_advance_does_not_change_approval \
   test_missing_and_malformed_head_refuse test_refused_then_accepted_landing_keeps_whole_record \
   test_change_after_hold_check_refuses \

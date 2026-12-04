@@ -1027,7 +1027,7 @@ fm_dod_local_content_in_line_strict() (  # <worker-copy> <owning-checkout> <head
 # A record-only replay keeps the worker branch intact. Prove its original
 # content again with the same record parser used at landing; never trust a stamp.
 fm_dod_local_content_in_line() {  # <worker-copy> <owning-checkout> <head> <line-head>
-  local reason helper objects task fallback_reason fallback_status config
+  local reason helper objects task fallback_reason fallback_status config rerun
   if reason=$(fm_dod_local_content_in_line_strict "$@"); then return 0; fi
   helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm-local-record-replay.py"
   task=${ID:-}
@@ -1042,9 +1042,11 @@ fm_dod_local_content_in_line() {  # <worker-copy> <owning-checkout> <head> <line
   else
     fallback_status=$?
   fi
+  rerun=$(printf '%s\n' "$fallback_reason" | sed -n 's/^Re-run this check (changes no ref, index or checkout): //p')
+  [ -n "$rerun" ] || rerun=$(printf 'python3 %q %q %q %q %q %q --contained' "$helper" "$1" "$task" "$3" "$4" "$config")
   fallback_reason=${fallback_reason%%$'\n'*}
-  printf '%s; python3 %q %q %q %q %q %q --contained failed (exit %s; stderr: %s)' \
-    "$reason" "$helper" "$1" "$task" "$3" "$4" "$config" "$fallback_status" "${fallback_reason:-<empty>}"
+  printf '%s; %s failed (exit %s; stderr: %s)' \
+    "$reason" "$rerun" "$fallback_status" "${fallback_reason:-<empty>}"
   return 1
 }
 

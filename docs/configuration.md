@@ -14,6 +14,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), and [Calm preference](#calm-preference-configcalm) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
 | Review bots on owned GitHub pull requests | [Contribution review bots](#contribution-review-bots-configcontribution-review-bots) |
+| Re-presenting a wake nobody acknowledged | [Wake acknowledgement deadline](#wake-acknowledgement-deadline-configwake-ack-deadline) |
 | Stopping idle workers while a PR awaits review, and cleanup on merge | [Park on review](#park-on-review) |
 | Disk reclaimed from a finished task's pool slot | [Pool slot reclaim](#pool-slot-reclaim-configreclaim-pool-slots) |
 | Per-run overrides and tuning | [Environment variables](#environment-variables) |
@@ -827,6 +828,20 @@ This does not mark the instruction read or handled.
 `bin/fm-task-inbox-lib.sh` owns the durable record and legacy-record transition.
 The flag is a home-local preference and is not inherited by secondmate homes.
 
+## Wake acknowledgement deadline (config/wake-ack-deadline)
+
+By default a wake a handling turn has presented but never acknowledged holds its recovery episode open with no time bound.
+Every later watcher cycle then treats that episode as being handled, so its queued rows are never presented again, and a handling marker with nothing left queued stays in place until someone removes it.
+Create the optional local, gitignored regular file `config/wake-ack-deadline` containing a positive whole number of seconds to bound that wait.
+An absent, empty, zero, or non-numeric value keeps the unbounded default.
+Choose a value comfortably longer than the longest legitimate handling turn, because a turn still running when the deadline passes is re-presented too.
+Once an unacknowledged episode is older than the deadline and rows are still queued, the next watcher poll announces that same episode again as a `check: rearm-resurface` recovery wake.
+The re-present keeps the episode's generation, so the acknowledgement command the first presentation printed still works, and it repeats at most once per deadline while the wake stays unacknowledged.
+A handling episode older than the deadline with nothing queued is retired, since no row can be lost by doing so.
+The deadline never consumes a row and never acknowledges a wake as handled: only a sequence-bound `bin/fm-wake-drain.sh --ack-through` acknowledgement does that, and a downtime episode with nothing queued is left in place because it records a real watcher gap.
+The flag is a home-local preference and is not inherited by secondmate homes.
+[`watcher-continuity.md`](watcher-continuity.md#unacknowledged-episodes) owns the recovery contract.
+
 ## Explicit PR follows (config/pr-follow)
 
 The optional local, gitignored `config/pr-follow` presence flag enables direct outcome lines for GitHub pull requests and GitLab merge requests the captain explicitly names.
@@ -958,6 +973,8 @@ This never touches a secondmate home's own pool, a slot leased by another task, 
 
 The optional local, gitignored `config/park-on-review` presence flag opts this home into stopping the idle agent of a ship lane whose PR or merge request only awaits human review.
 `config/auto-land` opts into merge-time cleanup of unparked ship lanes.
+It also lets the watcher land a local-only ship lane that has `yolo=on` and a done ready report through `bin/fm-merge-local.sh` with no model turn.
+Every guard of that script still applies; a refusal leaves the branch untouched, and each outcome, including a refusal or a failure after the default branch moved, is reported once per ready head.
 Either flag also lets `bin/fm-teardown.sh` accept a merged GitLab merge request, including a squash or merge-train merge, as landed work when the merge request's head contains the lane's work; with neither flag, teardown does not read GitLab merge requests.
 Both flags are home-local and not inherited by secondmate homes.
 Parking never stops a worker whose newest declared wait is `paused [wait=job]` (the tag counts before the first colon or at the start of the note), the tag the generated instructions tell a worker to put on a wait for its own background job; a `paused:` line without the tag, and a `done: PR <url>` line, stay parkable.
@@ -1403,6 +1420,8 @@ A directory declaration does not classify existing files or other extensions as 
 Source code, tests, configuration, and edits to existing documentation retain the ordinary content proof; declare dedicated documentation directories rather than source, test, or configuration directories.
 An empty list disables record exceptions; it does not relax the ordinary content proof.
 Invalid configuration or unreadable present records refuse landing.
+Every refusal from the record-replay checker prints a second line, `Re-run this check (changes no ref, index or checkout): [GIT_ALTERNATE_OBJECT_DIRECTORIES=<objects>] python3 <helper> <project> <task> <head> <line> <config> [mode]`, with the real task id and absolute paths substituted; the alternates prefix appears when the caller borrowed the owning checkout's objects, as the cleanup file proof and containment check do.
+Copy that line to repeat the same check, for example after fixing the cause or while diagnosing a stalled lane; it writes only unreachable Git objects and never moves a ref, the index or a checkout.
 The [`fm-local-record-replay.py` header](../bin/fm-local-record-replay.py) owns supported entry formats, task identity and preservation proofs; the [`fm-merge-local.sh` header](../bin/fm-merge-local.sh) owns approval and landing serialization.
 
 ## Gate defaults (.no-mistakes.yaml)

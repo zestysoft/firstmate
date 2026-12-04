@@ -2303,7 +2303,7 @@ quiet_arm_seed() {  # <state> <marker> <queued 0|1>
 }
 
 quiet_arm_run() {  # <state> <quiet|locked> [bound]
-  FM_STATE_OVERRIDE="$1" bash -c '
+  FM_HOME="$1/.." FM_STATE_OVERRIDE="$1" bash -c '
     # shellcheck disable=SC1090,SC1091
     . "$1/bin/fm-wake-lib.sh"
     marker="$STATE/.watcher-down"
@@ -2378,6 +2378,166 @@ test_quiet_arm_check_matches_the_locked_transition() {
     esac
   done
   pass "the quiet arm check answers only states the locked arm check leaves alone, and declines every recovery"
+}
+
+# --- acknowledgement deadline (config/wake-ack-deadline) ----------------------
+# An episode a handling turn presented but never acknowledged must not hold the
+# queue forever: past the deadline the arm check re-presents the same generation
+# as a visible recovery wake, and never consumes a row itself.
+
+ack_deadline_backdate() {  # <state> <seconds-old>
+  local now
+  now=$(date +%s)
+  fm_touch_epoch $((now - $2)) "$1/.watcher-down"
+}
+
+ack_deadline_configure() {  # <state> <seconds>: write the deadline into the case's own home
+  mkdir -p "$1/../config"
+  printf '%s\n' "$2" > "$1/../config/wake-ack-deadline"
+}
+
+ack_deadline_present() {  # <state>: queue one wake and present it through the real drain; sets ACK_GEN, ACK_SEQ
+  local state=$1 err
+  append_wake "$state" signal t1.status "signal: t1" || fail "fixture: append failed"
+  err=$(FM_STATE_OVERRIDE="$state" "$DRAIN" 2>&1 >/dev/null) || fail "fixture: drain failed: $err"
+  ACK_GEN=$(printf '%s\n' "$err" | sed -n 's/^WAKE_ACK_REQUIRED:.*--recovery-generation \([A-Za-z0-9._-][A-Za-z0-9._-]*\)$/\1/p')
+  ACK_SEQ=$(printf '%s\n' "$err" | sed -n 's/^WAKE_ACK_REQUIRED:.*--ack-through \([0-9][0-9]*\) .*$/\1/p')
+  [ -n "$ACK_GEN" ] && [ -n "$ACK_SEQ" ] || fail "fixture: drain printed no acknowledgement command: $err"
+}
+
+test_ack_deadline_is_off_unless_configured() {
+  local state out
+  state="$(make_case ack-deadline-off)/state"
+  quiet_arm_seed "$state" 'announced:handling:g.1.aaa' 1
+  ack_deadline_backdate "$state" 86400
+  out=$(quiet_arm_run "$state" quiet)
+  [ "$out" = "rc=0 action=wait queued=1" ] || fail "quiet check changed without a deadline: $out"
+  out=$(quiet_arm_run "$state" locked)
+  [ "$out" = "rc=0 action=wait queued=1" ] || fail "locked check changed without a deadline: $out"
+  [ "$(cat "$state/.watcher-down")" = 'announced:handling:g.1.aaa' ] || fail "marker changed without a deadline"
+  ack_deadline_configure "$state" not-a-number
+  out=$(quiet_arm_run "$state" locked)
+  [ "$out" = "rc=0 action=wait queued=1" ] || fail "an invalid deadline file enabled the deadline: $out"
+  pass "no acknowledgement deadline applies unless a positive one is configured"
+}
+
+test_ack_deadline_represents_an_overdue_episode_once_per_deadline() {
+  local token state out gen n=0
+  for token in pending:handling announced:handling announced:downtime; do
+    n=$((n + 1))
+    state="$(make_case "ack-deadline-represent-$n")/state"
+    quiet_arm_seed "$state" "$token:g.$n.aaa" 1
+    ack_deadline_configure "$state" 60
+    # Fresh: inside the deadline the episode is still being handled.
+    ack_deadline_backdate "$state" 5
+    out=$(quiet_arm_run "$state" quiet)
+    [ "$out" = "rc=0 action=wait queued=1" ] || fail "$token inside the deadline was not left waiting (quiet): $out"
+    out=$(quiet_arm_run "$state" locked)
+    [ "$out" = "rc=0 action=wait queued=1" ] || fail "$token inside the deadline was not left waiting (locked): $out"
+    # Overdue: the lock-free answer declines and the locked check re-presents.
+    ack_deadline_backdate "$state" 120
+    out=$(quiet_arm_run "$state" quiet)
+    case "$out" in rc=1\ *) ;; *) fail "quiet check answered an overdue $token: $out" ;; esac
+    out=$(quiet_arm_run "$state" locked)
+    [ "$out" = "rc=0 action=recover queued=1" ] || fail "overdue $token was not re-presented: $out"
+    gen=$(cat "$state/.watcher-down")
+    [ "$gen" = "announced:downtime:g.$n.aaa" ] || fail "re-presenting $token changed the generation or status: $gen"
+    [ "$(grep -c . "$state/.wake-queue")" -eq 1 ] || fail "re-presenting $token consumed a queued row"
+    # Re-announced just now, so the next arm check is quiet again for a deadline.
+    out=$(quiet_arm_run "$state" locked)
+    [ "$out" = "rc=0 action=wait queued=1" ] || fail "$token was re-presented twice inside one deadline: $out"
+  done
+  pass "an unacknowledged episode is re-presented once per deadline on its own generation without consuming rows"
+}
+
+test_ack_deadline_retires_only_an_empty_handling_episode() {
+  local state out
+  state="$(make_case ack-deadline-empty-handling)/state"
+  quiet_arm_seed "$state" 'announced:handling:g.1.aaa' 0
+  ack_deadline_configure "$state" 60
+  ack_deadline_backdate "$state" 120
+  out=$(quiet_arm_run "$state" quiet)
+  case "$out" in rc=1\ *) ;; *) fail "quiet check answered an overdue empty handling episode: $out" ;; esac
+  out=$(quiet_arm_run "$state" locked)
+  [ "$out" = "rc=0 action=none queued=0" ] || fail "an overdue empty handling episode was not retired quietly: $out"
+  [ "$(cat "$state/.watcher-down")" = 'acked:handling:g.1.aaa' ] || fail "stuck handling marker did not expire: $(cat "$state/.watcher-down")"
+  state="$(make_case ack-deadline-empty-downtime)/state"
+  quiet_arm_seed "$state" 'announced:downtime:g.1.aaa' 0
+  ack_deadline_configure "$state" 60
+  ack_deadline_backdate "$state" 120
+  out=$(quiet_arm_run "$state" locked)
+  [ "$out" = "rc=0 action=wait queued=0" ] || fail "an overdue downtime episode with no rows was disturbed: $out"
+  [ "$(cat "$state/.watcher-down")" = 'announced:downtime:g.1.aaa' ] || fail "a real downtime gap was retired by the deadline"
+  pass "a stuck handling marker with nothing queued expires, and a downtime gap is never retired by the deadline"
+}
+
+test_ack_deadline_represent_agrees_with_the_acknowledgement() {
+  local state out marker
+  state="$(make_case ack-deadline-agrees)/state"
+  ack_deadline_configure "$state" 60
+  ack_deadline_present "$state"
+  marker=$(cat "$state/.watcher-down")
+  [ "$marker" = "pending:handling:$ACK_GEN" ] || fail "fixture: drain left $marker"
+  ack_deadline_backdate "$state" 120
+  out=$(quiet_arm_run "$state" locked)
+  [ "$out" = "rc=0 action=recover queued=1" ] || fail "overdue presented wake was not re-presented: $out"
+  # The visible re-present is a second ordinary drain: same row, same generation.
+  out=$(FM_STATE_OVERRIDE="$state" "$DRAIN" 2>&1) || fail "re-presenting drain failed: $out"
+  case "$out" in *"signal: t1"*) ;; *) fail "re-present did not show the unacknowledged row: $out" ;; esac
+  case "$out" in *"--ack-through $ACK_SEQ --recovery-generation $ACK_GEN"*) ;; *) fail "re-present named a different acknowledgement: $out" ;; esac
+  # Only a real acknowledgement consumes the row, with the original command.
+  FM_STATE_OVERRIDE="$state" "$DRAIN" --ack-through "$ACK_SEQ" --recovery-generation "$ACK_GEN" >/dev/null 2>&1 \
+    || fail "the original acknowledgement no longer works after a re-present"
+  [ ! -s "$state/.wake-queue" ] || fail "acknowledgement left rows queued"
+  [ "$(cat "$state/.watcher-down")" = "acked:handling:$ACK_GEN" ] || fail "episode not retired by acknowledgement: $(cat "$state/.watcher-down")"
+  # A late acknowledgement of an episode the deadline already retired is a no-op.
+  state="$(make_case ack-deadline-late-ack)/state"
+  ack_deadline_configure "$state" 60
+  ack_deadline_present "$state"
+  FM_STATE_OVERRIDE="$state" "$DRAIN" --ack-through "$ACK_SEQ" --recovery-generation "$ACK_GEN" >/dev/null 2>&1 || fail "fixture: ack failed"
+  printf 'pending:handling:%s\n' "$ACK_GEN" > "$state/.watcher-down"
+  ack_deadline_backdate "$state" 120
+  quiet_arm_run "$state" locked >/dev/null
+  FM_STATE_OVERRIDE="$state" "$DRAIN" --ack-through "$ACK_SEQ" --recovery-generation "$ACK_GEN" >/dev/null 2>&1 \
+    || fail "a late acknowledgement after expiry was refused"
+  pass "a deadline re-present keeps the acknowledgement contract: same generation, rows consumed only by acknowledgement"
+}
+
+test_ack_deadline_unblocks_a_handling_successor() {
+  local state fakebin out err pid i
+  local -a wenv
+  # Before: a handling successor over an unacknowledged presented wake stays
+  # silent however long the episode has been open.
+  for i in off on; do
+    state="$(make_case "ack-deadline-successor-$i")/state"
+    fakebin="$(dirname "$state")/fakebin"
+    out="$(dirname "$state")/watch.out"
+    err="$(dirname "$state")/watch.err"
+    ack_deadline_present "$state"
+    ack_deadline_backdate "$state" 120
+    wenv=(env "PATH=$fakebin:$PATH" "FM_HOME=$state/.." "FM_STATE_OVERRIDE=$state" FM_POLL=1 FM_SIGNAL_GRACE=1
+      FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 FM_WATCH_HANDLING_SUCCESSOR=1)
+    [ "$i" = off ] || ack_deadline_configure "$state" 60
+    "${wenv[@]}" "$WATCH" > "$out" 2> "$err" &
+    pid=$!
+    wait_for_watcher_lock "$pid" "$state" || fail "successor watcher never started ($i)"
+    if [ "$i" = off ]; then
+      sleep 4
+      kill -0 "$pid" 2>/dev/null || fail "successor without a deadline closed: $(cat "$out")"
+      [ ! -s "$out" ] || fail "successor without a deadline spoke: $(cat "$out")"
+      kill -TERM "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    else
+      wait_for_exit "$pid" 150 || fail "successor with a deadline never re-presented the stuck wake"
+      grep -Fx 'check: rearm-resurface' "$out" >/dev/null || fail "successor closed without the recovery wake: $(cat "$out")"
+      case "$(cat "$state/.watcher-down")" in
+        announced:downtime:"$ACK_GEN") ;;
+        *) fail "re-present left the wrong marker: $(cat "$state/.watcher-down")" ;;
+      esac
+      [ -s "$state/.wake-queue" ] || fail "the watcher consumed the unacknowledged row"
+    fi
+  done
+  pass "a handling successor re-presents an unacknowledged wake after the deadline and stays silent without one"
 }
 
 test_quiet_arm_check_ignores_held_and_dead_locks() {
@@ -4066,6 +4226,11 @@ test_legacy_generationless_wake_is_adopted
 test_handover_restore_undoes_only_its_own_stop
 test_quiet_arm_check_matches_the_locked_transition
 test_quiet_arm_check_ignores_held_and_dead_locks
+test_ack_deadline_is_off_unless_configured
+test_ack_deadline_represents_an_overdue_episode_once_per_deadline
+test_ack_deadline_retires_only_an_empty_handling_episode
+test_ack_deadline_represent_agrees_with_the_acknowledgement
+test_ack_deadline_unblocks_a_handling_successor
 test_stale_recovery_generation_cannot_touch_a_newer_episode
 test_stale_ack_that_consumes_nothing_names_the_current_wake
 test_branch_stale_ack_that_consumes_nothing_names_its_granted_wake

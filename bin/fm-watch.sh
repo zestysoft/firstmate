@@ -4612,7 +4612,13 @@ if [ "${FM_WATCH_HANDLING_SUCCESSOR:-0}" != 1 ] \
   fm_recovery_marker_reopen_announced "$WATCHER_DOWNTIME_MARKER" "$STARTUP_LOCK_BOUND" \
     || startup_lock_failed "could not be reopened safely"
 fi
-fm_recovery_marker_arm_check "$WATCHER_DOWNTIME_MARKER" "$STARTUP_LOCK_BOUND" \
+# A handling successor discards this startup answer (its predecessor's wake is
+# already on the way), so it must not spend an overdue acknowledgement here: the
+# first poll applies the deadline and delivers the re-present itself.
+STARTUP_ACK_EXPIRY=apply
+[ "${FM_WATCH_HANDLING_SUCCESSOR:-0}" != 1 ] || STARTUP_ACK_EXPIRY=skip
+FM_RECOVERY_ACK_EXPIRY=$STARTUP_ACK_EXPIRY \
+  fm_recovery_marker_arm_check "$WATCHER_DOWNTIME_MARKER" "$STARTUP_LOCK_BOUND" \
   || startup_lock_failed "could not be consumed safely"
 if [ "${FM_WATCH_HANDLING_SUCCESSOR:-0}" = 1 ]; then
   WATCHER_RECOVERY_PENDING=0

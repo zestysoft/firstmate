@@ -12,6 +12,7 @@ In this document, an arm is one run of `bin/fm-watch-arm.sh`, which starts a wat
 | Which component re-arms the watcher on each harness | [Ownership](#ownership) |
 | What happens between an actionable close and the wake reaching the model | [Actionable wake ordering](#actionable-wake-ordering) |
 | How a watcher-downtime episode is announced and retired | [Recovery episode acknowledgement](#recovery-episode-acknowledgement) |
+| What bounds an episode nobody acknowledges | [Unacknowledged episodes](#unacknowledged-episodes) |
 | How each actor consumes the wake queue | [Per-actor acknowledgement](#per-actor-acknowledgement) |
 | What `bin/fm-watch-arm.sh` guarantees about each cycle | [Arm-layer cycle contract](#arm-layer-cycle-contract) |
 | Which test suites pin these contracts | [Regression coverage](#regression-coverage) |
@@ -283,6 +284,18 @@ The acknowledgement retires the marker only when no rows remain after sequence-b
 A concurrently appended wake has a higher sequence, remains queued, and keeps the episode pending for presentation.
 Consequently, a watcher close during handling republishes the same generation as pending and forces one recovery turn even when no queue row remains, while the outstanding generation-bound acknowledgement stays valid.
 An acknowledged episode does not freeze the generation, because the next downtime after it opens an episode of its own.
+
+### Unacknowledged episodes
+
+A handling episode is open from the drain that presents its rows until the generation-bound acknowledgement.
+Without a deadline nothing else ends it: a handling turn that never acknowledges leaves the marker at `pending:handling` or `announced:handling`, and the arm check answers wait for it on every cycle, so its rows are never presented again.
+The opt-in [acknowledgement deadline](configuration.md#wake-acknowledgement-deadline-configwake-ack-deadline) bounds that wait in `_fm_recovery_marker_arm_check` and its lock-free probe in `fm_recovery_marker_arm_quiet` (`bin/fm-wake-lib.sh`).
+The marker's last write time is the episode's age, because every presentation, announcement, and handling start rewrites it.
+An episode older than the deadline whose rows are still queued is announced again on the same generation, which delivers one visible recovery wake and leaves the original acknowledgement command valid.
+A handling episode older than the deadline with an empty queue retires, while a downtime episode with an empty queue stays, because it records a real watcher gap.
+A handling successor skips the deadline at startup, where it discards the recovery answer, and applies it on its first poll.
+The deadline never consumes a row, so it agrees with any drain-side refusal to acknowledge a wake nobody handled: both leave the row queued until a real acknowledgement names it.
+`tests/fm-wake-queue.test.sh`'s `test_ack_deadline_*` cases pin this contract.
 
 ## Per-actor acknowledgement
 

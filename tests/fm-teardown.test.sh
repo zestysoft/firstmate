@@ -2929,6 +2929,134 @@ test_windowless_legacy_record_tears_down_with_the_legacy_flag() {
   pass "a windowless leftover with no spawn_gen also tears down when --legacy-record is passed"
 }
 
+test_gone_worktree_with_pushed_branch_still_tears_down() {
+  local case_dir
+  case_dir=$(make_case gone-pushed)
+  write_meta "$case_dir" no-mistakes ship
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  seed_backlog_in_flight "$case_dir"
+  wt_commit_file "$case_dir" feature.txt unique-gone-pushed "pushed work"
+  git -C "$case_dir/wt" push -q origin fm/task-x1
+  git -C "$case_dir/project" fetch -q origin
+  rm -rf "$case_dir/wt"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" \
+    || fail "gone-pushed: a gone copy whose branch is on a remote must still tear down"
+  [ "$(backlog_row_state "$case_dir")" = "done" ] \
+    || fail "gone-pushed: backlog item not closed"
+  pass "a ship whose copy is gone still tears down when its branch is on a remote"
+}
+
+test_gone_worktree_with_unlanded_branch_refuses() {
+  local case_dir rc before
+  case_dir=$(make_case gone-unlanded)
+  write_meta "$case_dir" no-mistakes ship
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  seed_backlog_in_flight "$case_dir"
+  wt_commit_file "$case_dir" feature.txt unique-gone-content "real unlanded work"
+  rm -rf "$case_dir/wt"
+  before=$(cksum "$case_dir/state/task-x1.meta" | awk '{print $1, $2}')
+
+  set +e
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+
+  expect_code 1 "$rc" "gone-unlanded: a ship whose copy is gone but whose branch is unlanded must refuse"
+  grep -q REFUSED "$case_dir/stderr" \
+    || fail "gone-unlanded: no REFUSED line"
+  [ "$(cksum "$case_dir/state/task-x1.meta" | awk '{print $1, $2}')" = "$before" ] \
+    || fail "gone-unlanded: the refusal modified the task record"
+  [ "$(backlog_row_state "$case_dir")" = in_flight ] \
+    || fail "gone-unlanded: the refusal closed the backlog item anyway"
+  pass "a ship whose copy is gone refuses while its branch holds unlanded work"
+}
+
+test_gone_worktree_merged_only_into_local_main_refuses_outside_local_only() {
+  local case_dir rc=0
+  case_dir=$(make_case gone-local-main-only)
+  write_meta "$case_dir" no-mistakes ship
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  seed_backlog_in_flight "$case_dir"
+  wt_commit_file "$case_dir" feature.txt unique-gone-local-main-only "merged locally, never pushed"
+  git -C "$case_dir/project" update-ref refs/heads/main "$(git -C "$case_dir/wt" rev-parse HEAD)"
+  rm -rf "$case_dir/wt"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 1 "$rc" "gone-local-main-only: a non-local ship merged only into local main must refuse"
+  grep -q REFUSED "$case_dir/stderr" || fail "gone-local-main-only: no REFUSED line"
+  [ "$(backlog_row_state "$case_dir")" = in_flight ] \
+    || fail "gone-local-main-only: the refusal closed the backlog item anyway"
+  pass "a non-local ship whose copy is gone refuses when its branch landed only in local main"
+}
+
+test_gone_worktree_with_squash_merged_branch_tears_down() {
+  local case_dir
+  case_dir=$(make_case gone-squashed)
+  write_meta "$case_dir" no-mistakes ship
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  seed_backlog_in_flight "$case_dir"
+  wt_commit_file "$case_dir" feature.txt unique-gone-squashed "squashed work"
+  land_on_origin_main "$case_dir" feature.txt unique-gone-squashed
+  rm -rf "$case_dir/wt"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" \
+    || fail "gone-squashed: a gone copy whose branch content was squash-merged must tear down: $(cat "$case_dir/stderr")"
+  [ "$(backlog_row_state "$case_dir")" = "done" ] \
+    || fail "gone-squashed: backlog item not closed"
+  pass "a ship whose copy is gone tears down when its branch was squash-merged upstream"
+}
+
+test_gone_worktree_discovers_merged_pr_and_records_its_url() {
+  local case_dir pr_head
+  case_dir=$(make_case gone-pr-discovery)
+  write_meta "$case_dir" no-mistakes ship
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  seed_backlog_in_flight "$case_dir"
+  wt_commit_file "$case_dir" feature.txt unique-gone-pr-discovery "merged through its PR"
+  pr_head=$(git -C "$case_dir/wt" rev-parse HEAD)
+  add_gh_pr_merged_for_head "$case_dir" "$pr_head"
+  rm -rf "$case_dir/wt"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" \
+    || fail "gone-pr-discovery: a gone copy whose merged PR is found by branch must tear down: $(cat "$case_dir/stderr")"
+  assert_grep 'https://github.com/example/repo/pull/7' "$case_dir/data/backlog.md" \
+    "gone-pr-discovery: resolved PR URL was not recorded on completion"
+  pass "a ship whose copy is gone records the merged PR it discovered by branch name"
+}
+
+test_gone_local_only_worktree_with_tree_equal_landing_tears_down() {
+  local case_dir tree landed
+  case_dir=$(make_case gone-local-equal)
+  write_meta "$case_dir" local-only ship
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  wt_commit_file "$case_dir" feature.txt unique-gone-local-equal "local work"
+  tree=$(git -C "$case_dir/wt" rev-parse 'HEAD^{tree}')
+  landed=$(printf 'replayed\n' | git -C "$case_dir/project" commit-tree "$tree" -p refs/heads/main)
+  git -C "$case_dir/project" update-ref refs/heads/main "$landed"
+  rm -rf "$case_dir/wt"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" \
+    || fail "gone-local-equal: a gone local-only copy whose content-equal replay landed must tear down: $(cat "$case_dir/stderr")"
+  ! grep -q REFUSED "$case_dir/stderr" || fail "gone-local-equal: teardown printed a REFUSED line"
+  pass "a local-only ship whose copy is gone tears down when a content-equal replay landed on local main"
+}
+
+test_gone_local_only_worktree_with_stated_file_proof_tears_down() {
+  local case_dir rc=0 head line
+  case_dir=$(make_file_proof_case gone-file-proof)
+  printf 'branch=fm/task-x1\n' >> "$case_dir/state/task-x1.meta"
+  head=$(git -C "$case_dir/wt" rev-parse HEAD)
+  line=$(git -C "$case_dir/project" rev-parse main)
+  rm -rf "$case_dir/wt"
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 1 "$rc" "gone-file-proof: file proof must remain explicit for a gone copy"
+  grep -q REFUSED "$case_dir/stderr" || fail "gone-file-proof: no REFUSED line without the flag"
+  rc=0
+  run_teardown "$case_dir" --file-proven-landing > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  expect_code 0 "$rc" "gone-file-proof: stated file proof should allow cleanup of a gone copy: $(cat "$case_dir/stderr")"
+  assert_absent "$case_dir/state/task-x1.meta" 'gone-file-proof: file proof did not retire task'
+  [ "$(git -C "$case_dir/project" rev-parse main)" = "$line" ] || fail 'gone-file-proof: file proof moved main'
+  [ "$(git -C "$case_dir/project" rev-parse refs/heads/fm/task-x1)" = "$head" ] || fail 'gone-file-proof: file proof deleted or moved branch'
+  [ -f "$case_dir/data/task-x1/file-landing-proof.json" ] || fail 'gone-file-proof: no file landing proof recorded'
+  pass "a local-only ship whose copy is gone tears down with an explicit audited file proof and keeps its branch"
+}
+
 test_windowless_legacy_record_still_refuses_unlanded_work() {
   local case_dir rc before
   case_dir=$(make_case windowless-unlanded)
@@ -7149,6 +7277,13 @@ test_legacy_record_without_the_flag_refuses
 test_windowless_legacy_record_with_gone_worktree_tears_down
 test_windowless_legacy_record_tears_down_with_the_legacy_flag
 test_windowless_legacy_record_still_refuses_unlanded_work
+test_gone_worktree_with_unlanded_branch_refuses
+test_gone_worktree_with_pushed_branch_still_tears_down
+test_gone_worktree_with_squash_merged_branch_tears_down
+test_gone_worktree_merged_only_into_local_main_refuses_outside_local_only
+test_gone_worktree_discovers_merged_pr_and_records_its_url
+test_gone_local_only_worktree_with_tree_equal_landing_tears_down
+test_gone_local_only_worktree_with_stated_file_proof_tears_down
 test_windowless_record_outside_the_leftover_class_still_refuses
 test_windowless_leftover_retries_its_retained_legacy_stamp_without_the_flag
 test_legacy_record_teardown_completes_when_landed_and_endpoint_dead
