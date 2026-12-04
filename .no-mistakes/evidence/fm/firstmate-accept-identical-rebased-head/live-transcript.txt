@@ -1,0 +1,68 @@
+=== S1 flag ON: done, main moves, worker rebases (same change), lands tip WITHOUT fresh report
+$ done_report
+  exit=0
+  main=1cce9ef branch=1db1420 recorded=980e5df dirty=[]
+$ land
+  | note: landed fm/t at 1db1420c31b032dd1c29fc2474673d505e955e9f, whose tree equals recorded done head 980e5dffe24aceaff362a8bb3da0a85f139bf05d applied to main
+  | merged fm/t into local main (1cce9efb9bc1f7db06bc7ceb1968a93d65c2bf2a -> 1db1420) in /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-rebase-live.pYU9XE/s1/project
+  exit=0
+  main=1db1420 branch=1db1420 recorded=980e5df dirty=[]
+=== S2 flag ON: done, main moves, rebase, re-report done -> recorded head moves, then lands
+$ done_report
+  exit=0
+$ done_report
+  exit=0
+  main=43a14d7 branch=a0f8024 recorded=a0f8024 dirty=[]
+  recorded head == rebased Y
+$ land
+  | merged fm/t into local main (43a14d748f126f7a49f63c8b5a121d0ca35c644a -> a0f8024) in /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-rebase-live.pYU9XE/s2/project
+  exit=0
+  main=a0f8024 branch=a0f8024 recorded=a0f8024 dirty=[]
+=== S3 flag OFF (default): rebased branch refuses landing and re-report does not move record
+$ done_report
+  exit=0
+$ land
+  | error: branch fm/t differs from the recorded local done head; refusing
+  exit=1
+$ done_report
+  | local-only done head could not be recorded or differs from the recorded head; revised work requires a new task/approval record
+  exit=1
+  main=b675a44 branch=bcbb6c4 recorded=ea8bf02 dirty=[]
+=== S4 flag ON adversarial: rebase + amended content -> refuse both re-record and land
+$ done_report
+  exit=0
+$ done_report
+  | local-only done head could not be recorded, or differs from the recorded head by more than a rebase of the same change onto a newer default branch at the ship branch head; revised work requires a new task/approval record
+  exit=1
+$ land
+  | error: branch fm/t content differs from the recorded local done head applied to main; refusing
+  exit=1
+  main=c0c4428 branch=e2ad41f recorded=a9ed566 dirty=[]
+=== S5 flag ON adversarial: main changes same file conflicting -> landing refuses
+$ done_report
+  exit=0
+  main=5fcad9a branch=d558959 recorded=d558959 dirty=[]
+$ land
+  | REFUSED: the recorded local done head conflicts with the current main; a resolved rebase is new content that needs a new readiness record and approval.
+  exit=1
+  main=5fcad9a branch=d558959 recorded=d558959 dirty=[]
+=== S6 flag ON adversarial: rebased branch with an extra commit -> landing refuses
+$ done_report
+  exit=0
+$ land
+  | error: branch fm/t content differs from the recorded local done head applied to main; refusing
+  exit=1
+  main=f8d3131 branch=50e00fa recorded=fd5f00d dirty=[]
+=== S7 flag ON adversarial: whitespace-only re-indent after rebase (known declined patch-id gap)
+$ done_report
+  exit=0
+$ done_report
+  exit=0
+  main=3e006e2 branch=9357257 recorded=9357257 dirty=[]
+=== S8 brief text: rebase note only with flag
+  ON:
+  | Keep your branch a clean fast-forward onto the current default branch - if `main` has advanced, rebase onto it so the eventual merge stays a fast-forward.
+  | After a rebase, report `done` again; the new head replaces the one you reported only when it carries the same change.
+  OFF:
+  (no rebase-again line above means absent)
+cleaned /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-rebase-live.pYU9XE
