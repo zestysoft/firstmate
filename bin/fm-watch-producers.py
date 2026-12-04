@@ -5,8 +5,9 @@ Internal watcher helper, not a worker declaration or job launcher. A producer
 must carry the exact FM_TASK_INBOX fm-spawn already exports and have stdout or
 stderr open on a regular result file. Keep live PID/start identities, including
 observed descendants, plus whether this wait has ever had a producer. Reset
-that evidence when the declaration or launch generation changes; never adopt
-a process older than the current busy generation file.
+that evidence when the declaration or launch generation changes; adopt only
+producer roots, never one older than the current busy generation file (nor its
+children).
 Only a successful process-table read proving all those identities gone (or
 zombies) reports finished. Closing a log, exec, or reparenting is not completion.
 Exit never proves success. Missing observations, unsupported/remote hosts, and
@@ -99,10 +100,15 @@ def observe(state, task, scope, launched_at):
     inbox = os.path.join(os.path.realpath(state), f'{task}.inbox')
     marker = f' FM_TASK_INBOX={inbox} '
     candidates = {pid for pid, row in rows.items()
-                  if marker in f' {row[3]} ' and not row[2].startswith('Z')
-                  and time.mktime(time.strptime(row[1], '%a %b %d %H:%M:%S %Y')) >= launched_at}
-    if candidates:
-        for pid in file_outputs(candidates):
+                  if marker in f' {row[3]} ' and not row[2].startswith('Z')}
+    producers = file_outputs(candidates) if candidates else set()
+    # Adopt producer roots only: a producer's own children carry the same
+    # marker and output file, so judging them separately would adopt the fresh
+    # children of an older generation's producer. ps start times are whole
+    # seconds and may read one second early, hence the one-second allowance.
+    for pid in producers:
+        if rows[pid][0] not in producers and time.mktime(
+                time.strptime(rows[pid][1], '%a %b %d %H:%M:%S %Y')) >= launched_at - 1:
             observed[pid] = rows[pid][1]
     # Keep children that have shed the environment marker, even if their
     # wrapper later exits and they are reparented. Identity survives exec.
