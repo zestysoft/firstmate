@@ -14,6 +14,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), and [Calm preference](#calm-preference-configcalm) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
 | Review bots on owned GitHub pull requests | [Contribution review bots](#contribution-review-bots-configcontribution-review-bots) |
+| Re-presenting a wake nobody acknowledged | [Wake acknowledgement deadline](#wake-acknowledgement-deadline-configwake-ack-deadline) |
 | Stopping idle workers while a PR awaits review, and cleanup on merge | [Park on review](#park-on-review) |
 | Disk reclaimed from a finished task's pool slot | [Pool slot reclaim](#pool-slot-reclaim-configreclaim-pool-slots) |
 | Per-run overrides and tuning | [Environment variables](#environment-variables) |
@@ -826,6 +827,20 @@ At the bound, the alert names elapsed busy seconds and the deferred doorbell cou
 This does not mark the instruction read or handled.
 `bin/fm-task-inbox-lib.sh` owns the durable record and legacy-record transition.
 The flag is a home-local preference and is not inherited by secondmate homes.
+
+## Wake acknowledgement deadline (config/wake-ack-deadline)
+
+By default a wake a handling turn has presented but never acknowledged holds its recovery episode open with no time bound.
+Every later watcher cycle then treats that episode as being handled, so its queued rows are never presented again, and a handling marker with nothing left queued stays in place until someone removes it.
+Create the optional local, gitignored regular file `config/wake-ack-deadline` containing a positive whole number of seconds, or set `FM_WAKE_ACK_DEADLINE_SECS`, to bound that wait.
+The environment variable wins over the file, and an absent, empty, zero, or non-numeric value keeps the unbounded default.
+Choose a value comfortably longer than the longest legitimate handling turn, because a turn still running when the deadline passes is re-presented too.
+Once an unacknowledged episode is older than the deadline and rows are still queued, the next watcher poll announces that same episode again as a `check: rearm-resurface` recovery wake.
+The re-present keeps the episode's generation, so the acknowledgement command the first presentation printed still works, and it repeats at most once per deadline while the wake stays unacknowledged.
+A handling episode older than the deadline with nothing queued is retired, since no row can be lost by doing so.
+The deadline never consumes a row and never acknowledges a wake as handled: only a sequence-bound `bin/fm-wake-drain.sh --ack-through` acknowledgement does that, and a downtime episode with nothing queued is left in place because it records a real watcher gap.
+The flag is a home-local preference and is not inherited by secondmate homes.
+[`watcher-continuity.md`](watcher-continuity.md#unacknowledged-episodes) owns the recovery contract.
 
 ## Explicit PR follows (config/pr-follow)
 
@@ -3873,6 +3888,7 @@ FM_BUSY_TURN_MAX_SECS=3600         # maximum age without a completed turn, expli
 FM_STREAM_SILENT_MAX_SECS=         # opt-in Pi worker foreground model-stream silence threshold; off by default; see the option above and bin/fm-busy-lib.sh
 FM_PAUSE_RESURFACE_SECS=14400      # four hours between bounded rechecks of a declared external wait or verified captain-held transfer, repeated new-hash stale alarms for an ordinary crew task with an open backlog captain call, and repeated first-sight alarms from an otherwise-unclassifiable pane whose recovery-grade endpoint probe proves its agent alive and whose own status log or task worktree was written within FM_STALE_ESCALATE_SECS (without that progress evidence every new hash still surfaces immediately); a structured until time can make an external-wait recheck occur sooner but cannot extend this bound; this includes a live idle pane after its first inconclusive stale wake, a provably-working pane whose own unelapsed declared wait, backlog captain hold, or, where config/wedge-defer-worker-wait or config/wedge-defer-parked-gate arms it, its worker's own still-open `blocked:` or `needs-decision:` line or unanswered supervisor-owed validation gate, or, where config/wedge-defer-validating arms it, attributed validation run that is running or fixing, defers its FM_STALE_ESCALATE_SECS escalation, and a live busy pane past FM_BUSY_TURN_MAX_SECS, while the away-mode daemon uses the same setting and ages its window against the crew's own latest status line rather than pane busy state; set it in config/watch.env for durable non-Relay tuning of watchers started through bin/fm-watch-arm.sh, while the Codex checkpoint route with no config/supervision-host and the away-mode daemon start the watcher directly and use the default; a captain-held transfer or backlog captain hold is never rechecked while the away-posture record exists, while an armed validation gate awaiting the supervisor's decision keeps this recheck in either posture
 FM_PAUSE_UNDATED_MAX_SECS=86400   # seconds before an undated worker pause becomes overdue where config/pause-ceiling arms the pause ceiling; zero or invalid values use 86400; see "Pause ceiling (config/pause-ceiling)" above
+FM_WAKE_ACK_DEADLINE_SECS=0           # seconds a presented but unacknowledged wake episode may stay open before the next watcher poll re-presents its queued rows on the same generation; zero, empty, or invalid keeps the unbounded default, and config/wake-ack-deadline holds the same value as a file (see Wake acknowledgement deadline)
 FM_SECONDMATE_WAKE_STALL_SECS=180  # minimum interval with no change of the oldest actionable foreign wake-queue row (it advances as the mate drains, and a queue reprovisioned under the same task id starts a fresh interval at whatever sequence it restarts) before an endpoint-recorded local secondmate produces one durable parent wake-loop-stall notification for that no-progress episode; a mate that is provably inside an active turn (an exact busy verdict) does not escalate until that same no-progress interval reaches FM_BUSY_TURN_MAX_SECS above; a mate whose busy class is exactly idle, whose agent is alive, and whose composer is not pending is rung once so its own home can drain, and the parent notification is withheld until that same row stays frozen for another stall interval; unknown or ring-unsafe panes keep the parent alarm; declared external-wait pause rows are excluded, and zero or invalid values use 180
 FM_SECONDMATE_LIVENESS_SECS=60   # seconds between watcher probes of each registered secondmate's recorded endpoint; bin/fm-secondmate-liveness-lib.sh owns recovery actions and refusal rules; zero or invalid values use 60
 FM_SECONDMATE_LIVENESS_TIMEOUT=120   # seconds allowed separately for a watcher-driven relaunch's per-home lock wait and its spawn execution; a lock-wait timeout skips recovery without touching the endpoint or recording an attempt; zero or invalid values use 120
