@@ -1,0 +1,80 @@
+tmux windows on lab socket:
+  placeholder
+
+=== S1 switch OFF (default): Codex local-only done
+$ FM_HOME=$LAB bin/fm-crew-state.sh off
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified)
+[exit 0]
+--- meta local_done_head: (none)
+--- worktree HEAD: 4413b248c6d1ead96e8dc2e6e7155dbd0a6258c3
+
+=== S2 switch ON: proven Codex local-only done
+$ FM_HOME=$LAB bin/fm-crew-state.sh on
+state: done · source: status-log · ready in branch fm/on · harness state unavailable (unknown codex-unverified)
+[exit 0]
+--- meta local_done_head: local_done_head=bebe508393e6f09e52abfe5be6c30a2b12cb0872
+--- worktree HEAD: bebe508393e6f09e52abfe5be6c30a2b12cb0872
+
+=== S2b re-read (idempotent latch)
+$ FM_HOME=$LAB bin/fm-crew-state.sh on
+state: done · source: status-log · ready in branch fm/on · harness state unavailable (unknown codex-unverified)
+[exit 0]
+--- meta local_done_head: local_done_head=bebe508393e6f09e52abfe5be6c30a2b12cb0872
+--- worktree HEAD: bebe508393e6f09e52abfe5be6c30a2b12cb0872
+
+=== S3 switch ON: non-done Codex line
+$ FM_HOME=$LAB bin/fm-crew-state.sh work
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified)
+[exit 0]
+--- meta local_done_head: (none)
+--- worktree HEAD: f2350786b606513a0b46971212c79682eb93238c
+
+=== S4 switch ON: dirty worktree after done (resumed)
+$ FM_HOME=$LAB bin/fm-crew-state.sh dirty
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified) · work resumed after done
+[exit 0]
+--- meta local_done_head: (none)
+--- worktree HEAD: b0bd492c44fa18d4930dee7505099acb7c954a53
+
+=== S4b same lane after cleaning tree
+$ FM_HOME=$LAB bin/fm-crew-state.sh dirty
+state: done · source: status-log · ready in branch fm/dirty · harness state unavailable (unknown codex-unverified)
+[exit 0]
+--- meta local_done_head: local_done_head=b0bd492c44fa18d4930dee7505099acb7c954a53
+--- worktree HEAD: b0bd492c44fa18d4930dee7505099acb7c954a53
+
+=== S5 switch ON: newer status line after done
+$ FM_HOME=$LAB bin/fm-crew-state.sh newer
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified)
+[exit 0]
+--- meta local_done_head: (none)
+--- worktree HEAD: 9d6b883947cf08c502c2e5e4f54a018fe6ce09cc
+
+=== S6 switch ON: unproven done (head absent from project)
+$ FM_HOME=$LAB bin/fm-crew-state.sh unproven
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified) · done claim refused: named head c427af354d162abf6023c36b3b7cea1f3acdb8a9 is unreachable outside the worker copy
+[exit 0]
+--- meta local_done_head: (none)
+--- worktree HEAD: c427af354d162abf6023c36b3b7cea1f3acdb8a9
+
+=== S7 switch ON: non-Codex harness (claude, no busy record)
+$ FM_HOME=$LAB bin/fm-crew-state.sh claude
+state: unknown · source: pane · harness state unavailable (unknown missing)
+[exit 0]
+--- meta local_done_head: (none)
+--- worktree HEAD: 15d99e543d9b6160bc3fc4ce62c50bb1c5429989
+
+=== S8 switch ON: Codex endpoint gone/unreadable
+$ FM_HOME=$LAB bin/fm-crew-state.sh gone
+state: unknown · source: none · backend target gone: fm:fm-gone
+[exit 0]
+--- meta local_done_head: (none)
+--- worktree HEAD: 0f89f622abaaf43dc003bd59557546ec87567322
+
+=== S5b switch ON: non-verb status prose written after done
+$ FM_HOME=$LAB bin/fm-crew-state.sh prose
+state: unknown · source: pane · harness state unavailable (unknown codex-unverified) · work resumed after done
+[exit 0]
+--- meta local_done_head: (none)
+--- worktree HEAD: 8723a3962eebf117fd67c48943a2d073b89d31bb
+

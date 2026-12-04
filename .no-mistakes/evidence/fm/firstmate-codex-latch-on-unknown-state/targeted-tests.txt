@@ -1,0 +1,8 @@
+ok - a proven Codex local-only done reads done and latches its head
+ok - without config/done-head-latch a Codex done stays unknown and latches nothing
+ok - an unfinished Codex worker records no head and stays unknown
+ok - an unproven Codex done stays unknown and names the refusal
+ok - a Codex worker that resumed after done: stays unknown and latches nothing
+ok - an unreadable Codex pane still reports unreachable
+ok - other harnesses without an idle verdict keep their unknown reading
+selected codex-latch tests passed
