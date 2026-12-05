@@ -225,6 +225,21 @@ SH
 }
 
 # Write a meta file for the task. Args: case_dir mode kind [worktree]
+# A leaked process the way the incident left it: orphaned, so init (ppid 1)
+# adopts it once its launcher exits. Prints the sleeper's pid.
+spawn_orphan_sleeper() {  # <dir>
+  local dir=$1 pidfile i
+  pidfile=$(mktemp "$TMP_ROOT/orphan-pid.XXXXXX")
+  # argv[0] names the directory, the way a real build or test process's command
+  # line does, so the file-free candidate selection can find it.
+  ( ( cd "$dir" && exec bash -c 'echo $$ > "$1"; exec -a "leaked:$2" sleep 300' _ "$pidfile" "$dir" ) </dev/null >/dev/null 2>&1 & )
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    [ -s "$pidfile" ] && break
+    sleep 0.2
+  done
+  cat "$pidfile"
+}
+
 write_meta() {
   local case_dir=$1 mode=$2 kind=$3
   local wt=${4:-$case_dir/wt}
@@ -3453,6 +3468,7 @@ test_lsof_error_never_clears_index_lock() {
 
   add_lock_aware_treehouse "$case_dir"
   add_lsof_error "$case_dir"
+  add_fake_ps_candidate "$case_dir"
 
   lock=$(git_index_lock_path "$case_dir/wt")
   mkdir -p "$(dirname "$lock")"
@@ -3472,6 +3488,120 @@ test_lsof_error_never_clears_index_lock() {
     "lsof-error-index-lock: teardown removed a lock after lsof failed"
   [ -e "$lock" ] || fail "lsof-error-index-lock: lock file was removed after lsof failed"
   pass "lsof errors leave worktree index.lock in place and refuse teardown"
+}
+
+# fakebin/ps stub: one process whose command line names the task directories is the only
+# candidate, or - with "unreadable" - the process table cannot be read at all.
+add_fake_ps_candidate() {  # <case-dir> [unreadable]
+  local case_dir=$1
+  if [ "${2:-}" = unreadable ]; then
+    printf '#!/usr/bin/env bash\nexit 1\n' > "$case_dir/fakebin/ps"
+  else
+    printf '#!/usr/bin/env bash\necho "4242 1 4242 leaked:%s %s"\n' "$case_dir/wt" "$case_dir/tasktmp" > "$case_dir/fakebin/ps"
+  fi
+  chmod +x "$case_dir/fakebin/ps"
+}
+
+# fakebin/lsof stub modelling an unresponsive network volume: any scan that is
+# not narrowed to explicit pids (-p) hangs in the "kernel"; a narrowed scan
+# answers with a process whose cwd is elsewhere.
+add_lsof_hangs_unless_narrowed() {  # <case-dir> [always]
+  cat > "$1/fakebin/lsof" <<'SH'
+#!/usr/bin/env bash
+[ "${FM_FAKE_LSOF_ALWAYS_HANG:-}" = 1 ] || case " $* " in
+  *" -p "*) printf "p4242\nfcwd\nn/elsewhere\n"; exit 0 ;;
+esac
+sleep 60
+SH
+  chmod +x "$1/fakebin/lsof"
+}
+
+# A hung lsof (an unresponsive network volume stalls it in the kernel) must not
+# freeze teardown. The narrowed scan inspects only the ps candidates, so a
+# volume that hangs every system-wide scan does not delay or block teardown.
+test_teardown_completes_while_a_network_volume_hangs_lsof() {
+  local case_dir rc start elapsed
+  case_dir=$(make_case hung-volume-narrowed)
+  write_meta "$case_dir" no-mistakes ship
+  wt_commit "$case_dir" "shippable work"
+  git -C "$case_dir/wt" push -q origin fm/task-x1
+  git -C "$case_dir/project" fetch -q origin
+  add_lock_aware_treehouse "$case_dir"
+  add_fake_ps_candidate "$case_dir"
+  add_lsof_hangs_unless_narrowed "$case_dir"
+  start=$SECONDS
+  set +e
+  FM_LSOF_TIMEOUT_SECS=3 run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+  elapsed=$((SECONDS - start))
+  [ "$elapsed" -lt 30 ] || fail "hung-volume-narrowed: teardown took ${elapsed}s"
+  expect_code 0 "$rc" "hung-volume-narrowed: teardown should complete without a system-wide lsof"
+  pass "teardown narrows the cwd scan to candidate processes and completes while a volume hangs lsof"
+}
+
+# A timeout reading one of the task's own candidates' cwd is not proven safe for
+# that task: teardown refuses and keeps the work in place.
+test_hung_candidate_cwd_read_keeps_work_in_place() {
+  local case_dir rc start elapsed
+  case_dir=$(make_case hung-candidate)
+  write_meta "$case_dir" no-mistakes ship
+  wt_commit "$case_dir" "shippable work"
+  git -C "$case_dir/wt" push -q origin fm/task-x1
+  git -C "$case_dir/project" fetch -q origin
+  add_lock_aware_treehouse "$case_dir"
+  add_fake_ps_candidate "$case_dir"
+  add_lsof_hangs_unless_narrowed "$case_dir"
+  start=$SECONDS
+  set +e
+  FM_FAKE_LSOF_ALWAYS_HANG=1 FM_LSOF_TIMEOUT_SECS=1 run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+  elapsed=$((SECONDS - start))
+  [ "$elapsed" -lt 30 ] || fail "hung-candidate: teardown took ${elapsed}s"
+  expect_code 1 "$rc" "hung-candidate: teardown should refuse when a candidate's cwd cannot be read"
+  assert_grep "REFUSED: cannot determine leaked processes" "$case_dir/stderr" \
+    "hung-candidate: teardown did not refuse"
+  [ -d "$case_dir/wt" ] || fail "hung-candidate: worktree was removed"
+  pass "a timed-out read of a task process's cwd refuses teardown and keeps the work"
+}
+
+# With the process table unreadable there is no way to enumerate the task's
+# processes, and no whole-system lsof fallback exists: the work is kept.
+test_hung_lsof_is_bounded_and_keeps_work_in_place() {
+  local case_dir rc lock start elapsed
+  case_dir=$(make_case hung-lsof)
+  write_meta "$case_dir" no-mistakes ship
+  wt_commit "$case_dir" "shippable work"
+  git -C "$case_dir/wt" push -q origin fm/task-x1
+  git -C "$case_dir/project" fetch -q origin
+
+  add_lock_aware_treehouse "$case_dir"
+  add_fake_ps_candidate "$case_dir" unreadable
+  add_lsof_hangs_unless_narrowed "$case_dir"
+
+  lock=$(git_index_lock_path "$case_dir/wt")
+  mkdir -p "$(dirname "$lock")"
+  : > "$lock"
+  touch -t 200001010000 "$lock"
+
+  start=$SECONDS
+  set +e
+  FM_LSOF_TIMEOUT_SECS=1 FM_STALE_WORKTREE_LOCK_RETRY_WAIT_SECS=0 FM_STALE_WORKTREE_LOCK_AGE_SECS=1 \
+    run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+  elapsed=$((SECONDS - start))
+
+  [ "$elapsed" -lt 30 ] || fail "hung-lsof: teardown took ${elapsed}s; the lsof scan was not bounded"
+  expect_code 1 "$rc" "hung-lsof: teardown should refuse when the lsof scan times out"
+  assert_grep "REFUSED: cannot determine leaked processes" "$case_dir/stderr" \
+    "hung-lsof: teardown did not refuse on the timed-out scan"
+  assert_not_contains "$(cat "$case_dir/stderr")" "removed provably-stale git lock" \
+    "hung-lsof: teardown removed a lock after lsof timed out"
+  [ -e "$lock" ] || fail "hung-lsof: lock file was removed after lsof timed out"
+  [ -d "$case_dir/wt" ] || fail "hung-lsof: worktree was removed after lsof timed out"
+  pass "an unreadable process table refuses teardown with no whole-system lsof, keeping the work in place"
 }
 
 test_stale_index_lock_cleanup_rechecks_dirty_worktree() {
@@ -5890,9 +6020,7 @@ test_parked_own_run_refuses_when_abort_is_unconfirmed() {
   write_meta "$case_dir" no-mistakes ship
   land_shippable_commit "$case_dir"
   head=$(git -C "$case_dir/wt" rev-parse HEAD)
-  ( cd "$case_dir/wt" && exec sleep 300 ) &
-  pid=$!
-  disown
+  pid=$(spawn_orphan_sleeper "$case_dir/wt")
 
   cat > "$case_dir/fakebin/treehouse" <<EOF
 #!/usr/bin/env bash
@@ -5972,9 +6100,7 @@ test_leaked_worktree_process_is_reaped() {
   # worktree - the same shape the observed incident's leaked `go test`
   # binaries took (reparented to init, no live task meta to attribute them
   # to once an unpatched teardown had already run).
-  ( cd "$case_dir/wt" && exec sleep 300 ) &
-  pid=$!
-  disown
+  pid=$(spawn_orphan_sleeper "$case_dir/wt")
   sleep 0.3
   kill -0 "$pid" 2>/dev/null || fail "leaked-process-reap: setup sleeper did not start"
 
@@ -5999,9 +6125,7 @@ test_leaked_tasktmp_process_is_reaped() {
   mkdir -p "$case_dir/tasktmp"
   land_shippable_commit "$case_dir"
 
-  ( cd "$case_dir/tasktmp" && exec sleep 300 ) &
-  pid=$!
-  disown
+  pid=$(spawn_orphan_sleeper "$case_dir/tasktmp")
   sleep 0.3
   kill -0 "$pid" 2>/dev/null || fail "leaked-tasktmp-reap: setup sleeper did not start"
 
@@ -6069,6 +6193,7 @@ SH
 printf 'return\n' >> "$case_dir/treehouse.log"
 EOF
   chmod +x "$case_dir/fakebin/lsof" "$case_dir/fakebin/treehouse"
+  add_fake_ps_candidate "$case_dir"
 
   rc=0
   run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
@@ -6088,7 +6213,7 @@ test_reused_pid_identity_is_not_force_killed() {
   write_meta "$case_dir" no-mistakes ship
   land_shippable_commit "$case_dir"
 
-  perl -e '$SIG{TERM} = "IGNORE"; sleep 300' &
+  perl -e '$SIG{TERM} = "IGNORE"; sleep 300' "$case_dir/wt" &
   pid=$!
   disown
   sleep 0.2
@@ -6142,8 +6267,8 @@ test_exec_changed_process_is_still_reaped() {
       until (-e $marker) { select undef, undef, undef, 0.01; }
       open my $fh, ">", $done or die "open";
       close $fh;
-      exec "perl", "-e", '\''$SIG{TERM} = "IGNORE"; sleep 300'\'';
-    ' "$marker" "$done_flag" ) &
+      exec "perl", "-e", '\''$SIG{TERM} = "IGNORE"; sleep 300'\'', $ARGV[2];
+    ' "$marker" "$done_flag" "$case_dir/wt" ) &
   pid=$!
   disown
   sleep 0.2
@@ -6210,7 +6335,7 @@ test_process_spawned_during_grace_is_reaped_on_later_pass() {
         exit 0;
       };
       sleep 300;
-    ' "$child_file" ) &
+    ' "$child_file" "$case_dir/wt" ) &
   pid=$!
   disown
   sleep 0.2
@@ -6251,12 +6376,17 @@ if [ "${1:-}" = -p ] && [ "${2:-}" = "${FM_FAKE_PERSISTENT_PID:-}" ] \
   printf 'Tue Aug  4 10:00:00 2026\n'
   exit 0
 fi
+# The candidate listing: the fake pid is the only process naming the worktree.
+if [ "${1:-}" = -U ]; then
+  echo "${FM_FAKE_PERSISTENT_PID:-} 1 ${FM_FAKE_PERSISTENT_PID:-} leaked:${FM_FAKE_PERSISTENT_WT:-}"
+  exit 0
+fi
 exec "$REAL_PS_FOR_TEST" "$@"
 SH
   chmod +x "$case_dir/fakebin/lsof" "$case_dir/fakebin/ps"
 
   rc=0
-  FM_PROC_ROOT_OVERRIDE="$case_dir/no-proc" FM_FAKE_PERSISTENT_PID="$fake_pid" \
+  FM_PROC_ROOT_OVERRIDE="$case_dir/no-proc" FM_FAKE_PERSISTENT_PID="$fake_pid" FM_FAKE_PERSISTENT_WT="$wt_path" \
     run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
 
   expect_code 1 "$rc" "persistent-reap-refusal: teardown should refuse"
@@ -6316,9 +6446,7 @@ test_run_abort_precedes_process_reap_precedes_worktree_removal() {
   head=$(git -C "$case_dir/wt" rev-parse HEAD)
   abort_log="$case_dir/nm-abort.log"
 
-  ( cd "$case_dir/wt" && exec sleep 300 ) &
-  pid=$!
-  disown
+  pid=$(spawn_orphan_sleeper "$case_dir/wt")
   sleep 0.3
   kill -0 "$pid" 2>/dev/null || fail "abort-then-reap-then-remove-order: setup sleeper did not start"
 
@@ -7089,6 +7217,8 @@ case "${1:-} ${2:-}" in
 esac
 SH
       chmod +x "$case_dir/fakebin/lsof" "$case_dir/fakebin/treehouse" "$case_dir/fakebin/orca"
+      # The reaper only reads the cwd of candidate processes, so present one.
+      add_fake_ps_candidate "$case_dir"
       rc=0
       if [ "$change" = force ]; then
         FM_HOME="$case_dir" FM_REAP_CASE="$case_dir" FM_REAP_CHANGE="$change" \
@@ -7295,6 +7425,9 @@ test_legacy_record_never_accepts_a_corrupt_spawn_gen
 test_stale_index_lock_cleared_and_teardown_succeeds
 test_live_index_lock_is_never_removed_and_teardown_refuses
 test_lsof_error_never_clears_index_lock
+test_teardown_completes_while_a_network_volume_hangs_lsof
+test_hung_candidate_cwd_read_keeps_work_in_place
+test_hung_lsof_is_bounded_and_keeps_work_in_place
 test_stale_index_lock_cleanup_rechecks_dirty_worktree
 test_non_linked_index_lock_path_is_checked_from_worktree
 test_index_lock_mtime_read_failure_refuses

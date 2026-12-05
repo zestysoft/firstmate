@@ -16,6 +16,9 @@
 # Diagnostics print to stderr prefixed by ${FM_LOCK_LOG_PREFIX:-fm-lock} so each
 # caller's output stays recognizable.
 
+# shellcheck source=bin/fm-timeout-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/fm-timeout-lib.sh"
+
 fm_lock_log() {
   echo "${FM_LOCK_LOG_PREFIX:-fm-lock}: $*" >&2
 }
@@ -31,10 +34,11 @@ fm_lock_path_mtime() {
 }
 
 # fm_lock_lsof_holder <target>: 0 a process holds it, 1 provably none, 2 lsof
-# errored (cannot tell). Diagnostics print on the error path only.
+# errored or hit its 8s bound (cannot tell; a stalled network volume must never
+# read as "no holder"). Diagnostics print on the error path only.
 fm_lock_lsof_holder() {
   local target=$1 output status
-  if output=$(lsof -- "$target" 2>&1); then
+  if output=$(fm_run_timed "${FM_LSOF_TIMEOUT_SECS:-8}" lsof -b -w -- "$target" 2>&1 </dev/null); then
     return 0
   else
     status=$?

@@ -324,13 +324,18 @@
 #     process group, so it survives reparented to init (observed 2026-08-03:
 #     two `go test` binaries, deadlines blown past by ~100x, pinning CPU for
 #     hours with no live task meta to attribute them to once teardown had
-#     already removed it). reap_task_worktree_processes finds every process
-#     whose CURRENT WORKING DIRECTORY is this task's own worktree or tasktmp
-#     root via `lsof -a -d cwd` (cheap: bounded by process count, not by
-#     walking the worktree's file tree) and sends TERM, then KILL after a short
-#     grace period to any survivor whose process identity still matches. Both
-#     roots are unique per task and never
-#     shared, so this can never reach another task's or the primary's
+#     already removed it). reap_task_worktree_processes inspects the task's
+#     own processes - its tmux pane tree and process group (snapshotted before
+#     the pane closes) and any process whose command line names the worktree
+#     or tasktmp root - and reads the cwd of just those pids with a bounded
+#     non-blocking `lsof -a -d cwd -p` (see pids_with_cwd_under). It never runs
+#     a whole-system lsof: that reads every process's cwd, so one process on an
+#     unresponsive network share hangs it unkillably. Those that sit under a
+#     root get TERM, then KILL after a short grace period to any survivor whose
+#     process identity still matches. A task with nothing to inspect proceeds
+#     on the ordinary landed-work proof; an unreadable process table or a
+#     timed-out cwd read refuses and keeps the work. Both roots are unique per
+#     task and never shared, so this can never reach another task's or the primary's
 #     processes. Idempotent: nothing left to find is a silent no-op.
 #   Fix 3 - sweep abandoned remote job workers. A remote job worker started
 #     from a worktree's own bin/ outlives that worktree's removal without
@@ -2558,15 +2563,90 @@ conclude_task_no_mistakes_run() {  # <worktree>
 }
 
 # Fix 2 (see script header): pids of every process whose CURRENT WORKING
-# DIRECTORY is exactly $1 or under it, from one bounded system-wide `lsof -a
-# -d cwd` scan (never the recursive +D file-tree walk, which lsof itself
-# documents as slow). Never $$ (this script's own pid). Empty output when
-# nothing matches; failure means the scan could not establish a safe result.
+# DIRECTORY is exactly $1 or under it. Never the recursive +D file-tree walk and
+# NEVER a whole-system lsof, bounded or not: lsof reads the cwd of every process,
+# so one process sitting on a dead network share hangs the scan unkillably in the
+# kernel, and a time limit only abandons the stuck lsof. Candidates are chosen
+# without touching any file (`ps` reads kernel tables), and lsof then reads the
+# cwd of just those pids (-p), under the time bound and non-blocking (-b -w).
+# Candidates: the task's tmux pane process, its descendants and process group
+# (re-read now, plus the snapshot taken before the pane was closed, because a
+# closed pane reparents its strays to init), and this user's processes whose
+# command line names the directory. A task with no live candidate has nothing to
+# scan. Empty output when nothing matches. Failure - an unreadable process table
+# or a timeout or error reading a candidate's cwd - means the check could not
+# establish a safe result: the caller treats the work as still in use (NOT
+# proven safe), never as "no holders". Never $$ (this script's own pid).
+task_snapshot_pane_tree() {  # prints the tmux pane process and its tree/group, one pid per line
+  local leader
+  [ "${BACKEND:-}" = tmux ] && [ -n "${T:-}" ] || return 0
+  leader=$(tmux display-message -p -t "$T" '#{pane_pid}' 2>/dev/null) || return 0
+  case "$leader" in ''|*[!0-9]*) return 0 ;; esac
+  task_candidate_pids_from_table "$leader" ""
+}
+
+# task_candidate_pids_from_table <leader-pid-or-empty> <dir-or-empty> [<extra-root-pids, newline-separated>]
+# Roots are the pane leader, its process group, any process whose command line
+# names <dir>, and the extra roots; every descendant of a root is a candidate too.
+# With TASK_BASELINE_PIDS set (the user's pids when the reaper began), a process
+# born since then and already orphaned to init is also a root: it is how a task
+# process that spawned a child while being stopped leaves that child.
+task_candidate_pids_from_table() {
+  local leader=$1 dir=$2 extra=${3:-} table
+  table=$(fm_run_timed 5 ps -U "$(id -u)" -o pid=,ppid=,pgid=,command= 2>/dev/null </dev/null) || return 1
+  [ -n "$table" ] || return 1
+  printf '%s\n' "$table" | awk -v leader="$leader" -v dir="$dir" -v self="$$" -v extra="$(printf '%s' "$extra" | tr '\n' ',')" -v base="$(printf '%s' "${TASK_BASELINE_PIDS:-}" | tr '\n' ',')" '
+    BEGIN {
+      m = split(extra, ex, ","); for (j = 1; j <= m; j++) if (ex[j] != "") root[ex[j]] = 1
+      m = split(base, bs, ","); for (j = 1; j <= m; j++) if (bs[j] != "") known[bs[j]] = 1
+    }
+    $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ {
+      n++; pid[n] = $1; par[$1] = $2; grp[n] = $3; line[n] = $0
+      if ($1 == leader) lgrp = $3
+    }
+    END {
+      for (i = 1; i <= n; i++) {
+        if (dir != "" && index(line[i], dir) > 0) root[pid[i]] = 1
+        if (base != "" && par[pid[i]] == 1 && !(pid[i] in known)) root[pid[i]] = 1
+        if (leader != "" && (pid[i] == leader || (lgrp != "" && grp[i] == lgrp))) root[pid[i]] = 1
+      }
+      for (i = 1; i <= n; i++) {
+        if (pid[i] == self || pid[i] == 1) continue
+        p = pid[i]; depth = 0; hit = 0
+        while (p != "" && p != 0 && p != 1 && depth++ < 64) {
+          if (p in root) { hit = 1; break }
+          p = par[p]
+        }
+        if (hit) print pid[i]
+      }
+    }'
+}
+
 pids_with_cwd_under() {  # <dir>
-  local dir=$1 out pid path line
+  local dir=$1 out pid path line leader='' candidates rc alive secs=${FM_LSOF_TIMEOUT_SECS:-8}
   [ -n "$dir" ] && [ -d "$dir" ] || return 0
   dir=$(cd "$dir" && pwd -P) || return 1
-  out=$(lsof -a -d cwd -Fpn 2>/dev/null) || return 1
+  if [ "${BACKEND:-}" = tmux ] && [ -n "${T:-}" ]; then
+    leader=$(tmux display-message -p -t "$T" '#{pane_pid}' 2>/dev/null) || leader=''
+    case "$leader" in *[!0-9]*) leader='' ;; esac
+  fi
+  # The pre-close snapshot roots join the live pane: only those still alive count.
+  candidates=$(task_candidate_pids_from_table "$leader" "$dir" "${TASK_SNAPSHOT_PIDS:-}") || return 1
+  [ -n "$candidates" ] || return 0
+  out=$(fm_run_timed "$secs" lsof -b -w -a -d cwd -p "$(printf '%s' "$candidates" | tr '\n' ',')" -Fpn 2>/dev/null </dev/null)
+  rc=$?
+  case "$rc" in
+    0) ;;
+    # 1: some candidate exited since it was listed; the survivors are still printed.
+    # With nothing printed, it is only "nothing to find" if no candidate is alive.
+    1)
+      if [ -z "$out" ]; then
+        alive=$(ps -p "$(printf '%s' "$candidates" | tr '\n' ',')" -o pid= 2>/dev/null | tr -d ' ') || alive=''
+        [ -z "$alive" ] || return 1
+      fi
+      ;;
+    *) return 1 ;;
+  esac
   [ -n "$out" ] || return 0
   pid=
   while IFS= read -r line; do
@@ -2693,6 +2773,7 @@ reap_task_worktree_processes() {  # <label> <dir>...
   local label=$1 pids pid identity current_pids i pass=1 max_passes=3
   local -a tracked_pids tracked_identities remaining_pids remaining_identities
   shift
+  TASK_BASELINE_PIDS=$(fm_run_timed 5 ps -U "$(id -u)" -o pid= 2>/dev/null </dev/null | tr -d ' ') || TASK_BASELINE_PIDS=
   if ! command -v lsof >/dev/null 2>&1; then
     reap_task_backend_process_group "$label"
     return 0
@@ -4244,6 +4325,9 @@ fi
 # than returning a slot a live thread still points at. The secondmate's fm-
 # T3 project is deliberately left in place: project.delete refuses while the
 # archived thread exists and would take that transcript with it under force.
+# Taken before any close: once the pane is gone its strays reparent to init and
+# only this record still ties them to the task (see pids_with_cwd_under).
+TASK_SNAPSHOT_PIDS=$(task_snapshot_pane_tree 2>/dev/null) || TASK_SNAPSHOT_PIDS=
 if [ "$BACKEND" = t3code ]; then
   fm_backend_kill t3code "$T" || {
     echo "error: could not stop and archive T3 thread $T for $ID; start T3 Code (or archive the thread there) and re-run teardown" >&2

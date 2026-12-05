@@ -64,7 +64,7 @@ def file_outputs(pids):
     if sys.platform != 'darwin':
         return set()
     result = subprocess.run(
-        ['lsof', '-nP', '-a', '-p', ','.join(pids), '-d', '1,2', '-F', 'pft'],
+        ['lsof', '-b', '-w', '-nP', '-a', '-p', ','.join(pids), '-d', '1,2', '-F', 'pft'],
         capture_output=True, text=True, timeout=5,
     )
     if result.returncode not in (0, 1):
