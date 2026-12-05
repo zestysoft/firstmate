@@ -2565,6 +2565,44 @@ SH
   pass "a dirty return is reported even when a later teardown step refuses"
 }
 
+# A child lane's copy is not this task's: its old index.lock cannot be proven
+# abandoned from the parent's processes, so it is never removed and the child
+# return refuses, keeping the lock and the copy.
+test_child_worktree_stale_lock_is_never_proven_from_parent_processes() {
+  local case_dir home child_wt lock rc
+  case_dir=$(make_case secondmate-child-stale-lock)
+  write_meta "$case_dir" local-only secondmate
+  home="$case_dir/secondmate-home"
+  mkdir -p "$home/state" "$home/data" "$home/config" "$home/projects"
+  printf '%s\n' task-x1 > "$home/.fm-secondmate-home"
+  printf '%s\n' "home=$home" >> "$case_dir/state/task-x1.meta"
+  child_wt="$case_dir/child-scout-wt"
+  git -C "$case_dir/project" worktree add -q -b fm/child-scout "$child_wt" main
+  fm_write_meta "$home/state/child-scout.meta" \
+    "window=firstmate:fm-child-scout" \
+    "endpoint_task_id=child-scout" \
+    "worktree=$child_wt" \
+    "project=$case_dir/project" \
+    "kind=scout" \
+    "mode=local-only"
+  add_lock_aware_treehouse "$case_dir"
+  add_lsof_no_holder "$case_dir"
+  lock=$(git_index_lock_path "$child_wt")
+  : > "$lock"
+  touch -t 200001010000 "$lock"
+
+  rc=0
+  FM_TREEHOUSE_RETURN_LOCK_RETRIES=1 FM_TREEHOUSE_RETURN_LOCK_RETRY_WAIT_SECS=0 FM_STALE_WORKTREE_LOCK_AGE_SECS=1 \
+    run_teardown "$case_dir" --force > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+
+  expect_code 2 "$rc" "secondmate-child-stale-lock: the child return should refuse as a lock refusal: $(cat "$case_dir/stderr")"
+  [ -e "$lock" ] || fail "secondmate-child-stale-lock: the child's lock was removed on the parent's process proof"
+  [ -d "$child_wt" ] || fail "secondmate-child-stale-lock: the child copy was removed"
+  assert_grep "$child_wt is not task-x1's own worktree" "$case_dir/stderr" \
+    "secondmate-child-stale-lock: the refusal did not name the child directory"
+  pass "a child worktree's stale lock is kept and its return refused, never proven from the parent's processes"
+}
+
 test_forced_secondmate_child_scout_nested_clone_returns_clean() {
   local case_dir home child_wt rc
   case_dir=$(make_case secondmate-child-nested-clean)
@@ -7561,6 +7599,7 @@ test_ship_nested_clone_is_refused_and_bytes_stay
 test_dirty_return_warns_which_slot_was_lost
 test_dirty_return_warns_even_when_a_later_step_refuses
 test_forced_secondmate_child_scout_nested_clone_returns_clean
+test_child_worktree_stale_lock_is_never_proven_from_parent_processes
 test_returned_pool_slot_is_destroyed_when_opted_in
 test_unmerged_pool_slot_is_kept_after_destroy_skip
 test_pool_slot_is_kept_by_default_without_opt_in

@@ -2652,9 +2652,17 @@ task_candidate_pids_from_table() {
 
 # task_lock_is_provably_stale <lock> <dir> <min_age_secs>: fm_lock_is_provably_stale
 # with the holder check narrowed to this task's candidate processes, so no
-# whole-system lsof ever runs. An unreadable process table is not proven stale.
+# whole-system lsof ever runs. An unreadable process table is not proven stale,
+# and neither is a lock outside this task's own worktree or home (a child lane's
+# copy): this task's processes cannot prove who holds it.
 task_lock_is_provably_stale() {
-  local lock=$1 dir=$2 min_age=$3 candidates
+  local lock=$1 dir=$2 min_age=$3 candidates canon
+  canon=$(canonical_existing_dir "$dir") || canon=
+  if [ -z "$canon" ] || { [ "$canon" != "$(canonical_existing_dir "${WT:-}" || true)" ] \
+       && [ "$canon" != "$(canonical_existing_dir "${HOME_PATH:-}" || true)" ]; }; then
+    fm_lock_log "cannot prove git lock $lock in $dir has no live holder: $dir is not $ID's own worktree, so $ID's processes cannot account for it; leaving it in place"
+    return 1
+  fi
   if ! candidates=$(task_candidate_pids_from_table "$(task_pane_leader_pids)" "$dir" "${TASK_SNAPSHOT_PIDS:-}"); then
     fm_lock_log "cannot enumerate this task's processes to check git lock $lock; leaving it in place"
     return 1
