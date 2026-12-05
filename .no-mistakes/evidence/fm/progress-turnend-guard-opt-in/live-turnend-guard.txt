@@ -1,0 +1,43 @@
+## A. default (no opt-in flags), real watcher alive, orphans present: codex-shaped Stop payload
+config/: project-capacity 
+guard exit=0
+
+## B. only config/progress-sweep (guard flag absent)
+guard exit=0
+
+## C. both config/progress-sweep and config/progress-turnend-guard
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  TURN WOULD END IDLE - 3 item(s) in flight or ready with no worker, wait, hold, or blocker:
+●    nowhere - worker-dead
+●    accessory - worker-dead-after-done
+●    witness - worker-dead
+●  Give each one a typed reason before ending the turn: dispatch, steer, or relaunch it; land it through the guarded path when that is within authority; record an external wait as a backlog hold or blocker; or hold it for the captain with bin/fm-captain-hold.sh hold.
+●  A teardown or merge refusal is never cleared with --force: it needs the captain's word, so hold it for the captain.
+●  bin/fm-progress-sweep.sh --all shows every item's reason.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+guard exit=2
+
+## D. same, loop guard: stop_hook_active=true (the forced follow-up stop) is allowed
+guard exit=0
+
+## E. same, unreadable tmux inventory: endpoint-unreadable rows are not counted as idle
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  TURN WOULD END IDLE - 1 item(s) in flight or ready with no worker, wait, hold, or blocker:
+●    nowhere - worker-dead
+●  Give each one a typed reason before ending the turn: dispatch, steer, or relaunch it; land it through the guarded path when that is within authority; record an external wait as a backlog hold or blocker; or hold it for the captain with bin/fm-captain-hold.sh hold.
+●  A teardown or merge refusal is never cleared with --force: it needs the captain's word, so hold it for the captain.
+●  bin/fm-progress-sweep.sh --all shows every item's reason.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+guard exit=2
+
+## F. FM_PROGRESS_SWEEP_TIMEOUT_SECS=0 still runs a bounded sweep and refuses
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  TURN WOULD END IDLE - 3 item(s) in flight or ready with no worker, wait, hold, or blocker:
+●    nowhere - worker-dead
+●    accessory - worker-dead-after-done
+●    witness - worker-dead
+●  Give each one a typed reason before ending the turn: dispatch, steer, or relaunch it; land it through the guarded path when that is within authority; record an external wait as a backlog hold or blocker; or hold it for the captain with bin/fm-captain-hold.sh hold.
+●  A teardown or merge refusal is never cleared with --force: it needs the captain's word, so hold it for the captain.
+●  bin/fm-progress-sweep.sh --all shows every item's reason.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+guard exit=2

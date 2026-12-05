@@ -1,0 +1,21 @@
+## Scenario: the tmux server cannot answer its window inventory (socket made unreachable: chmod 000 on the socket)
+$ tmux list-windows -a
+error connecting to /private/tmp/fml.itKJ14/tmux-501/default (Permission denied)
+tmux exit=1
+$ FM_HOME=<lab> bin/fm-progress-sweep.sh --all
+orphan	nowhere	worker-dead
+progressing	flaky	endpoint-unreadable
+progressing	waiting	paused
+progressing	accessory	endpoint-unreadable
+progressing	witness	endpoint-unreadable
+progressing	comma-unit	project-capacity-full
+exit=0
+
+## Control: inventory answers again (fm:keep present, so flaky has a live pane running sleep)
+orphan	nowhere	worker-dead
+progressing	flaky	idle-watched
+progressing	waiting	paused
+orphan	accessory	worker-dead-after-done
+orphan	witness	worker-dead
+progressing	comma-unit	project-capacity-full
+exit=0

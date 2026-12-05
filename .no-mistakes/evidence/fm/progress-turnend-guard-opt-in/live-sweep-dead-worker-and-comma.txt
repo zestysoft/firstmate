@@ -1,0 +1,16 @@
+## Scenario: real tmux server answering; fm:witness and fm:accessory windows absent; project "demo,tools" full
+$ tmux list-windows -a
+fm:0: keep* (1 panes) [80x24] 
+$ FM_HOME=<lab> bin/fm-progress-sweep.sh --all
+progressing	waiting	paused
+orphan	accessory	worker-dead-after-done
+orphan	witness	worker-dead
+progressing	comma-unit	project-capacity-full
+exit=0
+
+## Same, but the holder task record now occupies project "demo" (not "demo,tools")
+progressing	waiting	paused
+orphan	accessory	worker-dead-after-done
+orphan	witness	worker-dead
+orphan	comma-unit	queued-ready
+exit=0
