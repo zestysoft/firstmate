@@ -241,11 +241,12 @@ spawn_orphan_sleeper() {  # <dir>
 }
 
 # Like spawn_orphan_sleeper but the command line stays plain "sleep 300", so only
-# a backend's pane process-info can tie it to the task.
+# a backend's pane process-info can tie it to the task. It leads its own process
+# group, as a real pane shell does.
 spawn_orphan_pane_sleeper() {  # <dir>
   local dir=$1 pidfile i
   pidfile=$(mktemp "$TMP_ROOT/orphan-pid.XXXXXX")
-  ( ( cd "$dir" && exec bash -c 'echo $$ > "$1"; exec sleep 300' _ "$pidfile" ) </dev/null >/dev/null 2>&1 & )
+  ( ( cd "$dir" && exec bash -c 'echo $$ > "$1"; exec perl -e "setpgrp(0, 0); exec @ARGV" sleep 300' _ "$pidfile" ) </dev/null >/dev/null 2>&1 & )
   for i in 1 2 3 4 5 6 7 8 9 10; do
     [ -s "$pidfile" ] && break
     sleep 0.2
@@ -3449,6 +3450,7 @@ test_live_index_lock_is_never_removed_and_teardown_refuses() {
 
   add_lock_aware_treehouse "$case_dir"
   add_lsof_live_holder "$case_dir"
+  add_fake_ps_candidate "$case_dir"
 
   lock=$(git_index_lock_path "$case_dir/wt")
   mkdir -p "$(dirname "$lock")"
@@ -3516,13 +3518,17 @@ add_fake_ps_candidate() {  # <case-dir> [unreadable]
 }
 
 # fakebin/lsof stub modelling an unresponsive network volume: any scan that is
-# not narrowed to explicit pids (-p) hangs in the "kernel"; a narrowed scan
-# answers with a process whose cwd is elsewhere.
-add_lsof_hangs_unless_narrowed() {  # <case-dir> [always]
+# not narrowed to explicit pids (-p) hangs in the "kernel"; a narrowed cwd read
+# answers with a process whose cwd is elsewhere, and a narrowed file lookup
+# finds no holder.
+add_lsof_hangs_unless_narrowed() {  # <case-dir>
   cat > "$1/fakebin/lsof" <<'SH'
 #!/usr/bin/env bash
 [ "${FM_FAKE_LSOF_ALWAYS_HANG:-}" = 1 ] || case " $* " in
-  *" -p "*) printf "p4242\nfcwd\nn/elsewhere\n"; exit 0 ;;
+  *" -p "*)
+    case " $* " in *" -d cwd "*) printf "p4242\nfcwd\nn/elsewhere\n"; exit 0 ;; esac
+    exit 1
+    ;;
 esac
 sleep 60
 SH
@@ -3581,6 +3587,78 @@ test_hung_candidate_cwd_read_keeps_work_in_place() {
 
 # With the process table unreadable there is no way to enumerate the task's
 # processes, and no whole-system lsof fallback exists: the work is kept.
+# A stale index.lock is proven abandoned from the task's own processes only
+# (lsof -p): while every whole-system lsof hangs, the lock is still cleared and
+# teardown completes.
+test_stale_lock_proof_never_runs_a_whole_system_lsof() {
+  local case_dir rc lock start elapsed
+  case_dir=$(make_case stale-lock-narrowed)
+  write_meta "$case_dir" no-mistakes ship
+  wt_commit "$case_dir" "shippable work"
+  git -C "$case_dir/wt" push -q origin fm/task-x1
+  git -C "$case_dir/project" fetch -q origin
+  add_lock_aware_treehouse "$case_dir"
+  add_fake_ps_candidate "$case_dir"
+  add_lsof_hangs_unless_narrowed "$case_dir"
+
+  lock=$(git_index_lock_path "$case_dir/wt")
+  mkdir -p "$(dirname "$lock")"
+  : > "$lock"
+  touch -t 200001010000 "$lock"
+
+  start=$SECONDS
+  set +e
+  FM_LSOF_TIMEOUT_SECS=2 FM_STALE_WORKTREE_LOCK_RETRY_WAIT_SECS=0 FM_STALE_WORKTREE_LOCK_AGE_SECS=1 \
+    run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+  elapsed=$((SECONDS - start))
+  [ "$elapsed" -lt 30 ] || fail "stale-lock-narrowed: teardown took ${elapsed}s"
+  expect_code 0 "$rc" "stale-lock-narrowed: teardown should clear the stale lock and complete: $(cat "$case_dir/stderr")"
+  assert_grep "removed provably-stale git lock" "$case_dir/stderr" \
+    "stale-lock-narrowed: teardown did not clear the stale lock"
+  pass "a stale index.lock is proven abandoned from the task's processes alone while whole-system lsof hangs"
+}
+
+# An orphan that belongs to no task process group (another lane's, adopted by
+# init) is never a candidate: its cwd is never read, so a hang reading it cannot
+# refuse this task.
+test_unrelated_orphan_is_never_a_candidate() {
+  local case_dir rc start elapsed
+  case_dir=$(make_case unrelated-orphan)
+  write_meta "$case_dir" no-mistakes ship
+  wt_commit "$case_dir" "shippable work"
+  git -C "$case_dir/wt" push -q origin fm/task-x1
+  git -C "$case_dir/project" fetch -q origin
+  add_lock_aware_treehouse "$case_dir"
+  cat > "$case_dir/fakebin/ps" <<'SH'
+#!/usr/bin/env bash
+case " $* " in
+  *" -o pid=,ppid=,pgid=,command= "*) echo "5151 1 5151 other-lane-server" ;;
+  *" -o pid= "*) echo 1 ;;
+  *) exec /bin/ps "$@" ;;
+esac
+SH
+  chmod +x "$case_dir/fakebin/ps"
+  cat > "$case_dir/fakebin/lsof" <<'SH'
+#!/usr/bin/env bash
+case " $* " in
+  *5151*) sleep 60 ;;
+esac
+exit 1
+SH
+  chmod +x "$case_dir/fakebin/lsof"
+  start=$SECONDS
+  set +e
+  FM_LSOF_TIMEOUT_SECS=2 run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+  elapsed=$((SECONDS - start))
+  [ "$elapsed" -lt 30 ] || fail "unrelated-orphan: teardown took ${elapsed}s"
+  expect_code 0 "$rc" "unrelated-orphan: another lane's orphan refused this task: $(cat "$case_dir/stderr")"
+  pass "an orphan outside the task's process groups is never inspected or blamed on the task"
+}
+
 test_hung_lsof_is_bounded_and_keeps_work_in_place() {
   local case_dir rc lock start elapsed
   case_dir=$(make_case hung-lsof)
@@ -3775,6 +3853,7 @@ test_persistent_index_lock_exhausts_retries_and_refuses_loudly() {
   add_persistent_lock_treehouse "$case_dir"
   # Fresh lock with a live holder: never provably stale, never force-removed.
   add_lsof_live_holder "$case_dir"
+  add_fake_ps_candidate "$case_dir"
 
   lock=$(git_index_lock_path "$case_dir/wt")
   mkdir -p "$(dirname "$lock")"
@@ -3848,6 +3927,7 @@ test_fractional_legacy_retry_wait_refuses_without_arithmetic_error() {
 
   add_persistent_lock_treehouse "$case_dir"
   add_lsof_live_holder "$case_dir"
+  add_fake_ps_candidate "$case_dir"
 
   lock=$(git_index_lock_path "$case_dir/wt")
   mkdir -p "$(dirname "$lock")"
@@ -4974,6 +5054,7 @@ case "${1:-} ${2:-}" in
     ;;
   "pane process-info")
     [ -n "${FM_FAKE_HERDR_SHELL_PID:-}" ] || exit 1
+    [ ! -e "${FM_FAKE_HERDR_CLOSED:?}" ] || exit 1
     printf '{"result":{"type":"pane_process_info","process_info":{"pane_id":"w1:p2","shell_pid":%s,"foreground_process_group_id":%s,"foreground_processes":[{"pid":%s,"name":"sleep"}]}}}\n' \
       "$FM_FAKE_HERDR_SHELL_PID" "$FM_FAKE_HERDR_SHELL_PID" "$FM_FAKE_HERDR_SHELL_PID"
     ;;
@@ -6198,6 +6279,32 @@ test_leaked_tasktmp_process_is_reaped() {
   assert_grep "reaping leaked worktree process" "$case_dir/stderr" \
     "leaked-tasktmp-reap: teardown did not report reaping the leaked tasktmp process"
   pass "a leaked descendant process rooted under the task's per-task tasktmp is reaped by teardown too"
+}
+
+# A stray names the tasktmp by the spelling the task used (/tmp/fm-<id> on
+# macOS is really /private/tmp/fm-<id>): the command-line match accepts it.
+test_leaked_tasktmp_process_named_through_a_symlink_is_reaped() {
+  local case_dir rc pid
+  case_dir=$(make_case leaked-tasktmp-symlink-reap)
+  write_meta "$case_dir" no-mistakes ship
+  mkdir -p "$case_dir/tasktmp-real"
+  ln -s "$case_dir/tasktmp-real" "$case_dir/tasktmp"
+  printf '%s\n' "tasktmp=$case_dir/tasktmp" >> "$case_dir/state/task-x1.meta"
+  land_shippable_commit "$case_dir"
+
+  pid=$(spawn_orphan_sleeper "$case_dir/tasktmp")
+  sleep 0.3
+  kill -0 "$pid" 2>/dev/null || fail "leaked-tasktmp-symlink-reap: setup sleeper did not start"
+
+  rc=0
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -KILL "$pid" 2>/dev/null || true
+    fail "leaked-tasktmp-symlink-reap: the stray named by the symlinked path survived teardown"
+  fi
+  expect_code 0 "$rc" "leaked-tasktmp-symlink-reap: teardown should still succeed"
+  pass "a stray naming the tasktmp through a symlinked spelling is still found and reaped"
 }
 
 test_lsof_absent_reaps_tmux_process_group() {
@@ -7486,6 +7593,8 @@ test_live_index_lock_is_never_removed_and_teardown_refuses
 test_lsof_error_never_clears_index_lock
 test_teardown_completes_while_a_network_volume_hangs_lsof
 test_hung_candidate_cwd_read_keeps_work_in_place
+test_stale_lock_proof_never_runs_a_whole_system_lsof
+test_unrelated_orphan_is_never_a_candidate
 test_hung_lsof_is_bounded_and_keeps_work_in_place
 test_stale_index_lock_cleanup_rechecks_dirty_worktree
 test_non_linked_index_lock_path_is_checked_from_worktree
@@ -7522,6 +7631,7 @@ test_another_branchs_parked_run_is_never_touched
 test_own_autonomous_run_is_left_alone
 test_leaked_worktree_process_is_reaped
 test_leaked_tasktmp_process_is_reaped
+test_leaked_tasktmp_process_named_through_a_symlink_is_reaped
 test_lsof_absent_reaps_tmux_process_group
 test_lsof_error_refuses_before_removal
 test_reused_pid_identity_is_not_force_killed

@@ -2059,7 +2059,7 @@ cleanup_stale_lock_for_safety_check() {
     return 0
   fi
 
-  if fm_lock_is_provably_stale "$lock" "$dir" "$STALE_WORKTREE_LOCK_AGE_SECS"; then
+  if task_lock_is_provably_stale "$lock" "$dir" "$STALE_WORKTREE_LOCK_AGE_SECS"; then
     rm -f "$lock"
     echo "teardown: removed provably-stale git lock $lock (age >= ${STALE_WORKTREE_LOCK_AGE_SECS}s, no live holder) and retrying worktree safety checks" >&2
     return 0
@@ -2120,7 +2120,7 @@ teardown_treehouse_return() {
   lock=$(worktree_git_lock_path "$dir") || lock=""
   if [ -n "$lock" ] && [ -e "$lock" ]; then
     lock_desc=$lock
-    if fm_lock_is_provably_stale "$lock" "$dir" "$STALE_WORKTREE_LOCK_AGE_SECS"; then
+    if task_lock_is_provably_stale "$lock" "$dir" "$STALE_WORKTREE_LOCK_AGE_SECS"; then
       rm -f "$lock"
       echo "teardown: removed provably-stale git lock $lock (age >= ${STALE_WORKTREE_LOCK_AGE_SECS}s, no live holder) and retrying $label return" >&2
       if [ -n "$post_cleanup_check" ]; then
@@ -2569,7 +2569,7 @@ conclude_task_no_mistakes_run() {  # <worktree>
 # kernel, and a time limit only abandons the stuck lsof. Candidates are chosen
 # without touching any file (`ps` reads kernel tables), and lsof then reads the
 # cwd of just those pids (-p), under the time bound and non-blocking (-b -w).
-# Candidates: the task's tmux pane process, its descendants and process group
+# Candidates: the task's pane processes, their descendants and process groups
 # (re-read now, plus the snapshot taken before the pane was closed, because a
 # closed pane reparents its strays to init), and this user's processes whose
 # command line names the directory. A task with no live candidate has nothing to
@@ -2609,19 +2609,23 @@ task_snapshot_pane_tree() {  # prints the pane's processes and their tree/group,
 
 # task_candidate_pids_from_table <leader-pids, newline-separated, or empty> <dir-or-empty> [<extra-root-pids, newline-separated>]
 # Roots are the pane leader, its process group, any process whose command line
-# names <dir>, and the extra roots; every descendant of a root is a candidate too.
-# With TASK_BASELINE_PIDS set (the user's pids when the reaper began), a process
-# born since then and already orphaned to init is also a root: it is how a task
-# process that spawned a child while being stopped leaves that child.
+# names <dir> (as given or canonical), and the extra roots. With
+# TASK_BASELINE_PIDS set (the user's pids when the reaper began), an orphan born
+# since then in the process group of a holder the reaper already found
+# (TASK_HOLDER_PGIDS) is a root too: it is how a task process that spawned a
+# child while being stopped leaves that child. Every descendant of a root is a
+# candidate too. Unrelated processes are never adopted.
 task_candidate_pids_from_table() {
-  local leader=$1 dir=$2 extra=${3:-} table
+  local leader=$1 dir=$2 extra=${3:-} canon='' table
+  [ -z "$dir" ] || canon=$(cd "$dir" 2>/dev/null && pwd -P) || canon=''
   table=$(fm_run_timed 5 ps -U "$(id -u)" -o pid=,ppid=,pgid=,command= 2>/dev/null </dev/null) || return 1
   [ -n "$table" ] || return 1
-  printf '%s\n' "$table" | awk -v leaders="$(printf '%s' "$leader" | tr '\n' ',')" -v dir="$dir" -v self="$$" -v extra="$(printf '%s' "$extra" | tr '\n' ',')" -v base="$(printf '%s' "${TASK_BASELINE_PIDS:-}" | tr '\n' ',')" '
+  printf '%s\n' "$table" | awk -v leaders="$(printf '%s' "$leader" | tr '\n' ',')" -v dir="$dir" -v canon="$canon" -v self="$$" -v extra="$(printf '%s' "$extra" | tr '\n' ',')" -v base="$(printf '%s' "${TASK_BASELINE_PIDS:-}" | tr '\n' ',')" -v hgrps="$(printf '%s' "${TASK_HOLDER_PGIDS:-}" | tr '\n' ',')" '
     BEGIN {
       m = split(leaders, ld, ","); for (j = 1; j <= m; j++) if (ld[j] != "") isleader[ld[j]] = 1
       m = split(extra, ex, ","); for (j = 1; j <= m; j++) if (ex[j] != "") root[ex[j]] = 1
       m = split(base, bs, ","); for (j = 1; j <= m; j++) if (bs[j] != "") known[bs[j]] = 1
+      m = split(hgrps, hg, ","); for (j = 1; j <= m; j++) if (hg[j] != "") hgrp[hg[j]] = 1
     }
     $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ {
       n++; pid[n] = $1; par[$1] = $2; grp[n] = $3; line[n] = $0
@@ -2630,8 +2634,9 @@ task_candidate_pids_from_table() {
     END {
       for (i = 1; i <= n; i++) {
         if (dir != "" && index(line[i], dir) > 0) root[pid[i]] = 1
-        if (base != "" && par[pid[i]] == 1 && !(pid[i] in known)) root[pid[i]] = 1
+        if (canon != "" && index(line[i], canon) > 0) root[pid[i]] = 1
         if ((pid[i] in isleader) || (grp[i] in lgrp)) root[pid[i]] = 1
+        if (base != "" && par[pid[i]] == 1 && !(pid[i] in known) && (grp[i] in hgrp)) root[pid[i]] = 1
       }
       for (i = 1; i <= n; i++) {
         if (pid[i] == self || pid[i] == 1) continue
@@ -2645,13 +2650,26 @@ task_candidate_pids_from_table() {
     }'
 }
 
+# task_lock_is_provably_stale <lock> <dir> <min_age_secs>: fm_lock_is_provably_stale
+# with the holder check narrowed to this task's candidate processes, so no
+# whole-system lsof ever runs. An unreadable process table is not proven stale.
+task_lock_is_provably_stale() {
+  local lock=$1 dir=$2 min_age=$3 candidates
+  if ! candidates=$(task_candidate_pids_from_table "$(task_pane_leader_pids)" "$dir" "${TASK_SNAPSHOT_PIDS:-}"); then
+    fm_lock_log "cannot enumerate this task's processes to check git lock $lock; leaving it in place"
+    return 1
+  fi
+  FM_LOCK_HOLDER_PIDS=$(printf '%s' "$candidates" | tr '\n' ',') \
+    fm_lock_is_provably_stale "$lock" "$dir" "$min_age"
+}
+
 pids_with_cwd_under() {  # <dir>
   local dir=$1 out pid path line leader='' candidates rc alive secs=${FM_LSOF_TIMEOUT_SECS:-8}
   [ -n "$dir" ] && [ -d "$dir" ] || return 0
-  dir=$(cd "$dir" && pwd -P) || return 1
   leader=$(task_pane_leader_pids)
   # The pre-close snapshot roots join the live pane: only those still alive count.
   candidates=$(task_candidate_pids_from_table "$leader" "$dir" "${TASK_SNAPSHOT_PIDS:-}") || return 1
+  dir=$(cd "$dir" && pwd -P) || return 1
   [ -n "$candidates" ] || return 0
   out=$(fm_run_timed "$secs" lsof -b -w -a -d cwd -p "$(printf '%s' "$candidates" | tr '\n' ',')" -Fpn 2>/dev/null </dev/null)
   rc=$?
@@ -2794,6 +2812,7 @@ reap_task_worktree_processes() {  # <label> <dir>...
   local -a tracked_pids tracked_identities remaining_pids remaining_identities
   shift
   TASK_BASELINE_PIDS=$(fm_run_timed 5 ps -U "$(id -u)" -o pid= 2>/dev/null </dev/null | tr -d ' ') || TASK_BASELINE_PIDS=
+  TASK_HOLDER_PGIDS=
   if ! command -v lsof >/dev/null 2>&1; then
     reap_task_backend_process_group "$label"
     return 0
@@ -2805,6 +2824,8 @@ reap_task_worktree_processes() {  # <label> <dir>...
     fi
     pids=$TASK_PIDS
     [ -n "$pids" ] || return 0
+    TASK_HOLDER_PGIDS="$TASK_HOLDER_PGIDS
+$(ps -o pgid= -p "$(printf '%s' "$pids" | tr '\n' ',')" 2>/dev/null | tr -d ' ' || true)"
     tracked_pids=()
     tracked_identities=()
     while IFS= read -r pid; do
@@ -4152,6 +4173,10 @@ if [ "$KIND" != secondmate ] && teardown_owns_worktree; then
   conclude_task_no_mistakes_run "$WT"
 fi
 
+# Taken before any close: once the pane is gone its strays reparent to init and
+# only this record still ties them to the task (see pids_with_cwd_under).
+TASK_SNAPSHOT_PIDS=$(task_snapshot_pane_tree 2>/dev/null) || TASK_SNAPSHOT_PIDS=
+
 # A Herdr pane's top-level shell lives in its leased copy, so the reap and the
 # Treehouse return below would end it and Herdr would remove the pane outside
 # the locked, focus-preserving close. Herdr therefore closes its exact pane here,
@@ -4345,9 +4370,6 @@ fi
 # than returning a slot a live thread still points at. The secondmate's fm-
 # T3 project is deliberately left in place: project.delete refuses while the
 # archived thread exists and would take that transcript with it under force.
-# Taken before any close: once the pane is gone its strays reparent to init and
-# only this record still ties them to the task (see pids_with_cwd_under).
-TASK_SNAPSHOT_PIDS=$(task_snapshot_pane_tree 2>/dev/null) || TASK_SNAPSHOT_PIDS=
 if [ "$BACKEND" = t3code ]; then
   fm_backend_kill t3code "$T" || {
     echo "error: could not stop and archive T3 thread $T for $ID; start T3 Code (or archive the thread there) and re-run teardown" >&2

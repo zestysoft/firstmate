@@ -35,10 +35,17 @@ fm_lock_path_mtime() {
 
 # fm_lock_lsof_holder <target>: 0 a process holds it, 1 provably none, 2 lsof
 # errored or hit its 8s bound (cannot tell; a stalled network volume must never
-# read as "no holder"). Diagnostics print on the error path only.
+# read as "no holder"). With FM_LOCK_HOLDER_PIDS set (comma-separated, possibly
+# empty) only those processes are inspected (lsof -a -p), never the whole system;
+# an empty set has no holder. Diagnostics print on the error path only.
 fm_lock_lsof_holder() {
   local target=$1 output status
-  if output=$(fm_run_timed "${FM_LSOF_TIMEOUT_SECS:-8}" lsof -b -w -- "$target" 2>&1 </dev/null); then
+  local -a scope=()
+  if [ -n "${FM_LOCK_HOLDER_PIDS+set}" ]; then
+    [ -n "$FM_LOCK_HOLDER_PIDS" ] || return 1
+    scope=(-a -p "$FM_LOCK_HOLDER_PIDS")
+  fi
+  if output=$(fm_run_timed "${FM_LSOF_TIMEOUT_SECS:-8}" lsof -b -w ${scope[@]+"${scope[@]}"} -- "$target" 2>&1 </dev/null); then
     return 0
   else
     status=$?
