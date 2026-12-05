@@ -1,0 +1,47 @@
+### Backlog: one Queued ready row (next-unit), nothing In flight, no watcher
+### 1) neither switch present (upstream default)
+[exit=0]
+### 2) config/progress-turnend-guard only (missing progress-sweep)
+[exit=0]
+### 3) config/progress-sweep only
+[exit=0]
+### 4) both switches - generic (codex/grok-style) stop
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  TURN WOULD END IDLE - 1 item(s) in flight or ready with no worker, wait, hold, or blocker:
+●    next-unit - queued-ready
+●  Give each one a typed reason before ending the turn: dispatch, steer, or relaunch it; land it through the guarded path when that is within authority; record an external wait as a backlog hold or blocker; or hold it for the captain with bin/fm-captain-hold.sh hold.
+●  A teardown or merge refusal is never cleared with --force: it needs the captain's word, so hold it for the captain.
+●  bin/fm-progress-sweep.sh --all shows every item's reason.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[exit=2]
+### 5) both switches - follow-up stop (stop_hook_active=true) must end
+[exit=0]
+### 6) both switches - Claude mode, session s1: first stop refused, follow-up ends, next turn refused again
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  TURN WOULD END IDLE - 1 item(s) in flight or ready with no worker, wait, hold, or blocker:
+●    next-unit - queued-ready
+●  Give each one a typed reason before ending the turn: dispatch, steer, or relaunch it; land it through the guarded path when that is within authority; record an external wait as a backlog hold or blocker; or hold it for the captain with bin/fm-captain-hold.sh hold.
+●  A teardown or merge refusal is never cleared with --force: it needs the captain's word, so hold it for the captain.
+●  bin/fm-progress-sweep.sh --all shows every item's reason.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[exit=2]
+[exit=0]
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  TURN WOULD END IDLE - 1 item(s) in flight or ready with no worker, wait, hold, or blocker:
+●    next-unit - queued-ready
+●  Give each one a typed reason before ending the turn: dispatch, steer, or relaunch it; land it through the guarded path when that is within authority; record an external wait as a backlog hold or blocker; or hold it for the captain with bin/fm-captain-hold.sh hold.
+●  A teardown or merge refusal is never cleared with --force: it needs the captain's word, so hold it for the captain.
+●  bin/fm-progress-sweep.sh --all shows every item's reason.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[exit=2]
+### 7) Grok adapter, native payload (relays banner as written)
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  TURN WOULD END IDLE - 1 item(s) in flight or ready with no worker, wait, hold, or blocker:
+●    next-unit - queued-ready
+●  Give each one a typed reason before ending the turn: dispatch, steer, or relaunch it; land it through the guarded path when that is within authority; record an external wait as a backlog hold or blocker; or hold it for the captain with bin/fm-captain-hold.sh hold.
+●  A teardown or merge refusal is never cleared with --force: it needs the captain's word, so hold it for the captain.
+●  bin/fm-progress-sweep.sh --all shows every item's reason.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[exit=2]
+### 8) row held for captain -> no orphan, turn ends silently
+[exit=0]

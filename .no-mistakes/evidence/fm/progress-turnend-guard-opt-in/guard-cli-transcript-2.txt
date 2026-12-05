@@ -1,0 +1,25 @@
+PATH bash: GNU bash, version 3.2.57(1)-release (arm64-apple-darwin26)
+/bin/bash: GNU bash, version 3.2.57(1)-release (arm64-apple-darwin26)
+### 9) macOS /bin/bash 3.2 runs the guard: banner bullets render with item id intact
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  TURN WOULD END IDLE - 1 item(s) in flight or ready with no worker, wait, hold, or blocker:
+●    next-unit - queued-ready
+●  Give each one a typed reason before ending the turn: dispatch, steer, or relaunch it; land it through the guarded path when that is within authority; record an external wait as a backlog hold or blocker; or hold it for the captain with bin/fm-captain-hold.sh hold.
+●  A teardown or merge refusal is never cleared with --force: it needs the captain's word, so hold it for the captain.
+●  bin/fm-progress-sweep.sh --all shows every item's reason.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[exit=2]
+### 10) failing sweep (exit 3) -> turn ends
+[exit=0]
+### 11) hung sweep, FM_PROGRESS_SWEEP_TIMEOUT_SECS=2 -> turn ends promptly
+[exit=0]
+elapsed=2s
+### 12) absent sweep -> turn ends
+[exit=0]
+### 13) blind first: In-flight row with dead worker (pane %99), no watcher running
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  TURN WOULD END BLIND - SUPERVISION IS OFF
+●  1 task(s) in flight, but no live watcher holds this home lock (last beat: never).
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[exit=2]

@@ -1,0 +1,14 @@
+1..11
+ok - turn-end guard: the 31 October state refuses the turn end as IDLE
+ok - turn-end guard: paused, held, and blocked rows let the turn end silently
+ok - turn-end guard: a ready Queued row with nothing in flight is refused once per turn
+ok - turn-end guard: Claude allows exactly one forced idle follow-up per turn
+ok - turn-end guard: each Claude session gets its own one forced idle follow-up
+ok - turn-end guard: a Claude auto-arm handoff still refuses an idle turn end
+ok - turn-end guard: a read-only second session is never refused for idle items
+ok - Pi adapter: an idle refusal is relayed without the supervision-outage framing
+ok - OpenCode adapter: a successful arm still delivers the IDLE refusal from both handlers
+ok - without config/progress-turnend-guard and config/progress-sweep the guard never refuses an idle turn end
+ok - turn-end guard: FM_PROGRESS_SWEEP_TIMEOUT_SECS=0 still bounds a hung sweep
+FM_TEST_COMPLETE
+exit=0

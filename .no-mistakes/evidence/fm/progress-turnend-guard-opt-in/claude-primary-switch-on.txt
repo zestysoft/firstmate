@@ -1,0 +1,22 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · CVP: Defense Access · Claude Ultra
+ ▝▝   ▝▝   /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.IsPDWb/primary
+❯ Reply with only the word ack. Do not run any tools. If a stop hook reports an issue, reply only "seen hook" and stop.
+⏺ ack
+∷ Ran 4 stop hooks (ctrl+o to expand)
+  ⎿  Stop hook reported a problem
+     [[ -z "${FM_TASK_ID:-}" ] || exit 0; [ -z "${GROK_AGENT:-}${GROK_HOOK_EVENT:-}" ] || exit 0; exec "$CLAUDE_PROJECT_DIR"/bin/fm-turnend-guard.sh --claude]:
+     ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+     ●  TURN WOULD END IDLE - 1 item(s) in flight or ready with no worker, wait, hold, or blocker:
+     ●    next-unit - queued-ready
+     ●  Give each one a typed reason before ending the turn: dispatch, steer, or relaunch it; land it through the guarded path when that is within authority; record an external wait as a backlog hold
+     or blocker; or hold it for the captain with bin/fm-captain-hold.sh hold.
+     ●  A teardown or merge refusal is never cleared with --force: it needs the captain's word, so hold it for the captain.
+     ●  bin/fm-progress-sweep.sh --all shows every item's reason.
+     ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+⏺ seen hook
+✻ Cooked for 2s · done 11:19 PM
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
