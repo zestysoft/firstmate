@@ -240,6 +240,19 @@ spawn_orphan_sleeper() {  # <dir>
   cat "$pidfile"
 }
 
+# Like spawn_orphan_sleeper but the command line stays plain "sleep 300", so only
+# a backend's pane process-info can tie it to the task.
+spawn_orphan_pane_sleeper() {  # <dir>
+  local dir=$1 pidfile i
+  pidfile=$(mktemp "$TMP_ROOT/orphan-pid.XXXXXX")
+  ( ( cd "$dir" && exec bash -c 'echo $$ > "$1"; exec sleep 300' _ "$pidfile" ) </dev/null >/dev/null 2>&1 & )
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    [ -s "$pidfile" ] && break
+    sleep 0.2
+  done
+  cat "$pidfile"
+}
+
 write_meta() {
   local case_dir=$1 mode=$2 kind=$3
   local wt=${4:-$case_dir/wt}
@@ -4959,9 +4972,54 @@ case "${1:-} ${2:-}" in
     printf '%s\n' '{"error":{"code":"agent_not_found"}}' >&2
     exit 1
     ;;
+  "pane process-info")
+    [ -n "${FM_FAKE_HERDR_SHELL_PID:-}" ] || exit 1
+    printf '{"result":{"type":"pane_process_info","process_info":{"pane_id":"w1:p2","shell_pid":%s,"foreground_process_group_id":%s,"foreground_processes":[{"pid":%s,"name":"sleep"}]}}}\n' \
+      "$FM_FAKE_HERDR_SHELL_PID" "$FM_FAKE_HERDR_SHELL_PID" "$FM_FAKE_HERDR_SHELL_PID"
+    ;;
 esac
 SH
   chmod +x "$case_dir/fakebin/herdr"
+}
+
+# The herdr pane's own processes are roots even when their command line does not
+# name the worktree (an agent or dev server started in the pane): teardown finds
+# the one still in the copy while every whole-system lsof hangs, and reaps it.
+test_herdr_pane_process_is_a_root_while_whole_system_lsof_hangs() {
+  local case_dir log closed restored wt wt_real process_pid rc=0 start elapsed
+  case_dir=$(make_case herdr-pane-root-reap)
+  write_meta "$case_dir" local-only ship
+  configure_herdr_projection_teardown_case "$case_dir"
+  wt="$case_dir/wt"
+  wt_real=$(cd "$wt" && pwd -P)
+  log="$case_dir/herdr.log"; closed="$case_dir/closed"; restored="$case_dir/restored"; : > "$log"
+  cat > "$case_dir/fakebin/treehouse" <<'SH'
+#!/usr/bin/env bash
+exit 0
+SH
+  chmod +x "$case_dir/fakebin/treehouse"
+  # Orphaned, command line "sleep 300": nothing but the pane's process-info names it.
+  process_pid=$(spawn_orphan_pane_sleeper "$wt")
+  cat > "$case_dir/fakebin/lsof" <<SH
+#!/usr/bin/env bash
+case " \$* " in
+  *" -p "*"$process_pid"*) printf 'p%s\nfcwd\nn%s\n' '$process_pid' '$wt_real'; exit 0 ;;
+esac
+sleep 60
+SH
+  chmod +x "$case_dir/fakebin/lsof"
+  start=$SECONDS
+  FM_FAKE_HERDR_LOG="$log" FM_FAKE_HERDR_CLOSED="$closed" FM_FAKE_HERDR_RESTORED="$restored" \
+    FM_FAKE_HERDR_SHELL_PID="$process_pid" FM_LSOF_TIMEOUT_SECS=2 \
+    run_teardown "$case_dir" --force > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+  elapsed=$((SECONDS - start))
+  if kill -0 "$process_pid" 2>/dev/null; then
+    kill -KILL "$process_pid" 2>/dev/null || true
+    fail "herdr-pane-root-reap: the pane's process survived teardown: $(cat "$case_dir/stderr")"
+  fi
+  [ "$elapsed" -lt 60 ] || fail "herdr-pane-root-reap: teardown took ${elapsed}s"
+  expect_code 0 "$rc" "herdr-pane-root-reap: teardown should complete: $(cat "$case_dir/stderr")"
+  pass "a herdr pane's own process is found from its process-info and reaped without any whole-system lsof"
 }
 
 test_herdr_projection_teardown_retires_journal_only_after_confirmed_close() {
@@ -7364,6 +7422,7 @@ test_herdr_projection_teardown_retains_journal_when_close_unconfirmed
 test_herdr_projection_teardown_surfaces_restore_failure_without_blocking_cleanup
 test_herdr_projection_teardown_closes_pane_before_returning_its_copy
 test_herdr_projection_teardown_refused_close_preserves_task_and_copy
+test_herdr_pane_process_is_a_root_while_whole_system_lsof_hangs
 test_teardown_retires_task_watcher_markers_and_orphan_journal
 test_teardown_retains_journal_bound_to_another_pane
 test_teardown_retires_v1_journal_when_projected_workspace_gone

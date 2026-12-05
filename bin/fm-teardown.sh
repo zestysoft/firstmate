@@ -2577,15 +2577,37 @@ conclude_task_no_mistakes_run() {  # <worktree>
 # or a timeout or error reading a candidate's cwd - means the check could not
 # establish a safe result: the caller treats the work as still in use (NOT
 # proven safe), never as "no holders". Never $$ (this script's own pid).
-task_snapshot_pane_tree() {  # prints the tmux pane process and its tree/group, one pid per line
-  local leader
-  [ "${BACKEND:-}" = tmux ] && [ -n "${T:-}" ] || return 0
-  leader=$(tmux display-message -p -t "$T" '#{pane_pid}' 2>/dev/null) || return 0
-  case "$leader" in ''|*[!0-9]*) return 0 ;; esac
-  task_candidate_pids_from_table "$leader" ""
+# task_pane_leader_pids: the pane's own process ids, one per line, from the
+# backend's existing process-info path: tmux's pane_pid, herdr's `pane
+# process-info` (fm_backend_herdr_pane_process_pids). A backend with no such
+# helper (every other pane backend today) names no leader, so only the
+# command-line roots apply there; a missing leader is never made up for with a
+# whole-system scan.
+task_pane_leader_pids() {
+  local session pane
+  case "${BACKEND:-}" in
+    tmux)
+      [ -n "${T:-}" ] || return 0
+      tmux display-message -p -t "$T" '#{pane_pid}' 2>/dev/null | grep -E '^[0-9]+$' || true
+      ;;
+    herdr)
+      session=$(meta_value "$META" herdr_session)
+      pane=$(meta_value "$META" herdr_pane_id)
+      [ -n "$session" ] && [ -n "$pane" ] || return 0
+      fm_backend_source herdr >/dev/null 2>&1 || return 0
+      fm_backend_herdr_pane_process_pids "$session" "$pane" 2>/dev/null | grep -E '^[0-9]+$' || true
+      ;;
+  esac
 }
 
-# task_candidate_pids_from_table <leader-pid-or-empty> <dir-or-empty> [<extra-root-pids, newline-separated>]
+task_snapshot_pane_tree() {  # prints the pane's processes and their tree/group, one pid per line
+  local leaders
+  leaders=$(task_pane_leader_pids)
+  [ -n "$leaders" ] || return 0
+  task_candidate_pids_from_table "$leaders" ""
+}
+
+# task_candidate_pids_from_table <leader-pids, newline-separated, or empty> <dir-or-empty> [<extra-root-pids, newline-separated>]
 # Roots are the pane leader, its process group, any process whose command line
 # names <dir>, and the extra roots; every descendant of a root is a candidate too.
 # With TASK_BASELINE_PIDS set (the user's pids when the reaper began), a process
@@ -2595,20 +2617,21 @@ task_candidate_pids_from_table() {
   local leader=$1 dir=$2 extra=${3:-} table
   table=$(fm_run_timed 5 ps -U "$(id -u)" -o pid=,ppid=,pgid=,command= 2>/dev/null </dev/null) || return 1
   [ -n "$table" ] || return 1
-  printf '%s\n' "$table" | awk -v leader="$leader" -v dir="$dir" -v self="$$" -v extra="$(printf '%s' "$extra" | tr '\n' ',')" -v base="$(printf '%s' "${TASK_BASELINE_PIDS:-}" | tr '\n' ',')" '
+  printf '%s\n' "$table" | awk -v leaders="$(printf '%s' "$leader" | tr '\n' ',')" -v dir="$dir" -v self="$$" -v extra="$(printf '%s' "$extra" | tr '\n' ',')" -v base="$(printf '%s' "${TASK_BASELINE_PIDS:-}" | tr '\n' ',')" '
     BEGIN {
+      m = split(leaders, ld, ","); for (j = 1; j <= m; j++) if (ld[j] != "") isleader[ld[j]] = 1
       m = split(extra, ex, ","); for (j = 1; j <= m; j++) if (ex[j] != "") root[ex[j]] = 1
       m = split(base, bs, ","); for (j = 1; j <= m; j++) if (bs[j] != "") known[bs[j]] = 1
     }
     $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ {
       n++; pid[n] = $1; par[$1] = $2; grp[n] = $3; line[n] = $0
-      if ($1 == leader) lgrp = $3
+      if ($1 in isleader) lgrp[$3] = 1
     }
     END {
       for (i = 1; i <= n; i++) {
         if (dir != "" && index(line[i], dir) > 0) root[pid[i]] = 1
         if (base != "" && par[pid[i]] == 1 && !(pid[i] in known)) root[pid[i]] = 1
-        if (leader != "" && (pid[i] == leader || (lgrp != "" && grp[i] == lgrp))) root[pid[i]] = 1
+        if ((pid[i] in isleader) || (grp[i] in lgrp)) root[pid[i]] = 1
       }
       for (i = 1; i <= n; i++) {
         if (pid[i] == self || pid[i] == 1) continue
@@ -2626,10 +2649,7 @@ pids_with_cwd_under() {  # <dir>
   local dir=$1 out pid path line leader='' candidates rc alive secs=${FM_LSOF_TIMEOUT_SECS:-8}
   [ -n "$dir" ] && [ -d "$dir" ] || return 0
   dir=$(cd "$dir" && pwd -P) || return 1
-  if [ "${BACKEND:-}" = tmux ] && [ -n "${T:-}" ]; then
-    leader=$(tmux display-message -p -t "$T" '#{pane_pid}' 2>/dev/null) || leader=''
-    case "$leader" in *[!0-9]*) leader='' ;; esac
-  fi
+  leader=$(task_pane_leader_pids)
   # The pre-close snapshot roots join the live pane: only those still alive count.
   candidates=$(task_candidate_pids_from_table "$leader" "$dir" "${TASK_SNAPSHOT_PIDS:-}") || return 1
   [ -n "$candidates" ] || return 0
