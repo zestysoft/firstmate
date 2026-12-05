@@ -79,5 +79,39 @@ test_ack_with_row_above_cutoff_keeps_episode_and_says_why() {
   pass "a row arriving after presentation keeps the episode and the ack says so"
 }
 
+test_ack_consuming_nothing_is_never_silent() {
+  local dir state ack gen out rc
+  dir=$(make_case nothing-consumed)
+  state="$dir/state"
+  append_wake "$state" check first p1
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/drain.out" 2> "$dir/drain.err" || fail "drain failed"
+  ack=$(sed -n 's/.*--ack-through \([0-9]*\) .*/\1/p' "$dir/drain.err")
+  gen=$(sed -n 's/.*--recovery-generation \(.*\)$/\1/p' "$dir/drain.err")
+  # The presented row vanishes and an unpresented one arrives: the ack removes
+  # nothing while its cutoff equals the highest presented row.
+  : > "$state/.wake-queue"
+  append_wake "$state" check second p2
+  out=$(FM_STATE_OVERRIDE="$state" "$DRAIN" --ack-through "$ack" --recovery-generation "$gen" 2>&1)
+  rc=$?
+  [ "$rc" -eq 0 ] || fail "ack exited $rc"
+  case "$out" in
+    *"nothing was acknowledged"*|*"0 row(s) consumed"*) ;;
+    *) fail "an ack that consumed nothing was silent: [$out]" ;;
+  esac
+  case "$out" in
+    *WAKE_ACK_REQUIRED*) ;;
+    *) fail "the no-op ack did not name the next command: [$out]" ;;
+  esac
+  # Replay with the queue empty: still visible, still names the next step.
+  : > "$state/.wake-queue"
+  out=$(FM_STATE_OVERRIDE="$state" "$DRAIN" --ack-through "$ack" --recovery-generation "$gen" 2>&1)
+  case "$out" in
+    *"nothing was acknowledged"*WAKE_ACK_REQUIRED*) ;;
+    *) fail "a replayed ack over an empty queue was silent: [$out]" ;;
+  esac
+  pass "an ack that consumes nothing prints why and the next command"
+}
+
 test_ack_retires_episode_while_branch_holds_other_rows
 test_ack_with_row_above_cutoff_keeps_episode_and_says_why
+test_ack_consuming_nothing_is_never_silent
