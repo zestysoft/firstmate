@@ -281,7 +281,7 @@ A generation mismatch therefore does not block consumption of rows through that 
 It is a non-fatal result that names its own remedy: re-drain, then acknowledge the newer episode.
 
 The acknowledgement retires the marker only when no rows remain after sequence-bound consumption, except that a main acknowledgement ignores rows a live branch grant holds, which the branch presents and acknowledges itself.
-When rows remain that the acknowledgement does not cover, it prints how many and why instead of returning silently.
+When a main acknowledgement leaves main rows it does not cover, it prints how many and why instead of returning silently; one that retires the episode without consuming any row says so.
 A concurrently appended wake has a higher sequence, remains queued, and keeps the episode pending for presentation.
 Consequently, a watcher close during handling republishes the same generation as pending and forces one recovery turn even when no queue row remains, while the outstanding generation-bound acknowledgement stays valid.
 An acknowledged episode does not freeze the generation, because the next downtime after it opens an episode of its own.
