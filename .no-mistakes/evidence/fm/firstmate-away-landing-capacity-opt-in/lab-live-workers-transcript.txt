@@ -1,0 +1,70 @@
+=== Switch OFF (no config/away-landing-capacity) ===
+$ bin/fm-afk-contract.sh live-workers
+3
+[exit 0]
+$ bin/fm-afk-contract.sh live-workers --explain
+gone-1: counted - ordinary task record
+held-1: counted - ordinary task record
+starting-1: counted - ordinary task record
+3
+[exit 0]
+$ bin/fm-merge-local.sh gone-1 --attended-override
+error: invalid local merge request
+[exit 2]
+
+=== Switch ON (touch config/away-landing-capacity) ===
+$ bin/fm-afk-contract.sh live-workers
+1
+[exit 0]
+$ bin/fm-afk-contract.sh live-workers --explain
+gone-1: not counted - no live endpoint (worktree gone (torn down?))
+held-1: not counted - held for the captain
+starting-1: counted - unknown, not proven parked (none: backend unreachable (tmux endpoint state: unreadable))
+1
+[exit 0]
+$ bin/fm-afk-contract.sh enter --words keep going while I sleep
+Away posture recorded at 2026-12-04T23:49:01Z: hold-for-return only. No phone channel is configured; anything that needs you waits for your return. Your away instructions are recorded verbatim; the away session will carry them out where it can, and anything it is unsure of, or that needs you, waits for your return. Destructive, irreversible, and security-sensitive actions are never pre-authorizable, whatever the words say. Expected return: not given. Spend cap: 4 concurrent workers.
+Away posture (recorded):
+  entered: 2026-12-04T23:49:01Z
+  expected return: not given
+  spend cap: 4 concurrent workers
+  reach: hold-for-return only. No phone channel is configured; anything that needs you waits for your return.
+  your words (verbatim):
+    keep going while I sleep
+[exit 0]
+$ bin/fm-afk-contract.sh field spend_max_concurrent_workers
+4
+[exit 0]
+$ bin/fm-afk-contract.sh live-workers --bogus
+Usage:
+  fm-afk-contract.sh enter [--words-file <path> | --words <text>]
+      [--expected-return <UTC ISO 8601>] [--spend <n>]
+    Write the record now, with no separate confirmation step, then print the
+    entry announcement and the read-back. Exit 0 on success and 2 on a usage
+    error. --words-file keeps the file's bytes verbatim, trailing newlines
+    included. With no words while a record stands, this is a refresh that
+    leaves the standing record untouched; new words replace the mandate,
+    carry the original session entry forward, and archive the superseded
+    record. A replacement is staged before the prior record is archived and
+    replaced. `propose` and `confirm` were retired with the wait-for-go gate.
+    Without --spend the recorded cap follows SPEND CAP below.
+  fm-afk-contract.sh readback
+    The record's content for the captain and for the away session: the words
+    verbatim plus the entry time, expected return, spend cap, and reach line
+    (for a quiet record, the entry time and that nothing is held).
+  fm-afk-contract.sh mode [--path <record>]
+    Print `away` or `quiet` (AWAY OR QUIET above); exit 1 with no record.
+  fm-afk-contract.sh field <name> [--path <record>]
+  fm-afk-contract.sh words [--path <record>]
+  fm-afk-contract.sh validate [--path <record>]  exit 0 when the record is readable and complete
+  fm-afk-contract.sh live-workers [--explain]
+    Print how many ordinary task lanes in this home are doing work right now
+    (SPEND CAP below; every ordinary task record unless the home has
+    config/away-landing-capacity). Reads no record, so it answers before an entry as well
+    as during one. --explain first prints one line per ordinary task record,
+    `<id>: counted - <why>` or `<id>: not counted - <why>`, then the count as
+    the last line, so a refusal built on the count can show what it counted.
+  fm-afk-contract.sh archive              move the record aside; print its path
+  fm-afk-contract.sh archived <entered_epoch>   print that archived record's path
+
+[exit 2]
