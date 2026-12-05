@@ -4,7 +4,9 @@
 # live supervision-branch grant still holds other queued rows, and must never
 # leave an episode open silently. Reproduction of the fault where the printed
 # WAKE_ACK_REQUIRED command ran, printed nothing, and left state/.watcher-down
-# at announced:handling so every later wake stayed held.
+# at announced:handling so every later wake stayed held. A main acknowledgement
+# that leaves rows no actor holds must hand them back to the watcher on the same
+# generation, so the watcher's arm check delivers them instead of waiting.
 set -u
 
 # shellcheck source=tests/wake-helpers.sh
@@ -148,7 +150,83 @@ test_branch_ack_with_main_rows_queued_is_not_told_to_rerun() {
   pass "a branch ack that leaves main's rows queued is not told to drain again"
 }
 
+# The watcher's locked arm-check answer for <state>: wait (an episode is being
+# handled, nothing is re-presented) or recover (a recovery wake is delivered).
+arm_check_action() {  # <state>
+  FM_STATE_OVERRIDE="$1" bash -c '. "$1"; fm_recovery_marker_arm_check "$STATE/.watcher-down" && printf "%s\n" "$FM_RECOVERY_MARKER_ACTION"' \
+    _ "$ROOT/bin/fm-wake-lib.sh"
+}
+
+# Reproduction of the re-jam: main is presented its row while a live branch
+# grant holds another; the branch turn ends without consuming its row and the
+# grant is released; main then runs its printed acknowledgement. Before the
+# fix the ack left the episode in handling with that row queued, so every
+# watcher arm check answered wait and no wake ever reached main.
+test_ack_hands_back_rows_a_released_grant_left() {
+  local dir state ack gen out arm
+  dir=$(make_case released-grant)
+  state="$dir/state"
+  append_wake "$state" check main-row p1
+  append_wake "$state" signal task2.status p2
+  FM_STATE_OVERRIDE="$state" "$GRANT" activate "$$" g1 >/dev/null || fail "grant activate failed"
+  FM_STATE_OVERRIDE="$state" "$GRANT" publish g1 2 >/dev/null || fail "grant publish failed"
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/drain.out" 2> "$dir/drain.err" || fail "drain failed"
+  ack=$(sed -n 's/^WAKE_ACK_REQUIRED: .*--ack-through \([0-9]*\) .*/\1/p' "$dir/drain.err")
+  gen=$(sed -n 's/^WAKE_ACK_REQUIRED: .*--recovery-generation \(.*\)$/\1/p' "$dir/drain.err")
+  [ "$ack" = 1 ] && [ -n "$gen" ] || fail "fixture: main was not presented only its own row: $(cat "$dir/drain.err")"
+  FM_STATE_OVERRIDE="$state" "$GRANT" release g1 >/dev/null || fail "grant release failed"
+  out=$(FM_STATE_OVERRIDE="$state" "$DRAIN" --ack-through "$ack" --recovery-generation "$gen" 2>&1) \
+    || fail "ack failed: $out"
+  grep -q 'main-row' "$state/.wake-queue" && fail "main's presented row survived its ack"
+  grep -q 'task2.status' "$state/.wake-queue" || fail "the released row was consumed without being presented"
+  [ "$(cat "$state/.watcher-down")" = "pending:downtime:$gen" ] \
+    || fail "the ack left the released row behind a handling episode: $(cat "$state/.watcher-down")"
+  arm=$(arm_check_action "$state") || fail "arm check failed"
+  [ "$arm" = recover ] || fail "the watcher would not re-present the released row (arm check: $arm)"
+  case "$out" in
+    *"still queued (2)"*"run bin/fm-wake-drain.sh now"*) ;;
+    *) fail "the ack did not name the uncovered row and the next step: [$out]" ;;
+  esac
+  # The re-presentation is an ordinary drain on the same generation, and its
+  # acknowledgement retires the episode.
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/again.out" 2> "$dir/again.err" || fail "re-drain failed"
+  grep -q "^WAKE_ACK_REQUIRED: .*--ack-through 2 --recovery-generation $gen\$" "$dir/again.err" \
+    || fail "the re-presentation did not keep the generation: $(cat "$dir/again.err")"
+  FM_STATE_OVERRIDE="$state" "$DRAIN" --ack-through 2 --recovery-generation "$gen" >/dev/null 2>&1 \
+    || fail "re-presented ack failed"
+  [ ! -s "$state/.wake-queue" ] || fail "the re-presented row survived its ack"
+  [ "$(cat "$state/.watcher-down")" = "acked:handling:$gen" ] \
+    || fail "the re-presented ack did not retire the episode: $(cat "$state/.watcher-down")"
+  pass "an ack that leaves a row nobody holds hands it back to the watcher on the same generation"
+}
+
+test_ack_below_a_newer_presentation_keeps_handling_and_names_it() {
+  local dir state ack gen out
+  dir=$(make_case newer-presentation)
+  state="$dir/state"
+  append_wake "$state" check first p1
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/drain.out" 2> "$dir/drain.err" || fail "drain failed"
+  ack=$(sed -n 's/^WAKE_ACK_REQUIRED: .*--ack-through \([0-9]*\) .*/\1/p' "$dir/drain.err")
+  gen=$(sed -n 's/^WAKE_ACK_REQUIRED: .*--recovery-generation \(.*\)$/\1/p' "$dir/drain.err")
+  append_wake "$state" check second p2
+  # Main drains again before acknowledging, so it is now handling row 2 too.
+  FM_STATE_OVERRIDE="$state" "$DRAIN" >/dev/null 2>&1 || fail "second drain failed"
+  out=$(FM_STATE_OVERRIDE="$state" "$DRAIN" --ack-through "$ack" --recovery-generation "$gen" 2>&1) \
+    || fail "ack failed: $out"
+  case "$(cat "$state/.watcher-down")" in
+    pending:handling:"$gen") ;;
+    *) fail "a row main is still handling reopened its episode: $(cat "$state/.watcher-down")" ;;
+  esac
+  case "$out" in
+    *"above this cutoff are still queued (2)"*) ;;
+    *) fail "the ack did not name the presented row it left: [$out]" ;;
+  esac
+  pass "an ack below main's newer presentation keeps that handling open and names the row"
+}
+
 test_ack_retires_episode_while_branch_holds_other_rows
 test_ack_with_row_above_cutoff_keeps_episode_and_says_why
 test_ack_consuming_nothing_is_never_silent
 test_branch_ack_with_main_rows_queued_is_not_told_to_rerun
+test_ack_hands_back_rows_a_released_grant_left
+test_ack_below_a_newer_presentation_keeps_handling_and_names_it

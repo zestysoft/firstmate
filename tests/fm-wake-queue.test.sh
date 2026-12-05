@@ -2540,6 +2540,48 @@ test_ack_deadline_unblocks_a_handling_successor() {
   pass "a handling successor re-presents an unacknowledged wake after the deadline and stays silent without one"
 }
 
+# Main was presented its own row while a live branch grant reserved another;
+# the grant was released without the branch consuming its row, and main's
+# handling turn ended without acknowledging. That inherited handling episode
+# now holds a row nobody will acknowledge. Before the fix a fresh
+# (non-successor) watcher answered wait for it forever; now the start reopens
+# it on its own generation and closes with the recovery wake, while main's
+# printed acknowledgement stays valid. Rows main's presentation still claims
+# keep the episode in handling (fm-watch-arm.test.sh handling-window test).
+test_inherited_handling_episode_with_unheld_rows_recovers_at_a_fresh_watcher_start() {
+  local dir state fakebin out err gen seq pid
+  dir=$(make_case inherited-handling-start)
+  state="$dir/state"
+  fakebin="$dir/fakebin"
+  out="$dir/watch.out"
+  append_wake "$state" check main-row p1 || fail "fixture: append failed"
+  append_wake "$state" signal t2.status p2 || fail "fixture: append failed"
+  FM_STATE_OVERRIDE="$state" "$GRANT" activate "$$" g1 >/dev/null || fail "fixture: grant activate failed"
+  FM_STATE_OVERRIDE="$state" "$GRANT" publish g1 2 >/dev/null || fail "fixture: grant publish failed"
+  err=$(FM_STATE_OVERRIDE="$state" "$DRAIN" 2>&1 >/dev/null) || fail "fixture: drain failed: $err"
+  gen=$(printf '%s\n' "$err" | sed -n 's/^WAKE_ACK_REQUIRED:.*--recovery-generation \([A-Za-z0-9._-][A-Za-z0-9._-]*\)$/\1/p')
+  seq=$(printf '%s\n' "$err" | sed -n 's/^WAKE_ACK_REQUIRED:.*--ack-through \([0-9][0-9]*\) .*$/\1/p')
+  [ "$seq" = 1 ] && [ -n "$gen" ] || fail "fixture: main was not presented only its own row: $err"
+  FM_STATE_OVERRIDE="$state" "$GRANT" release g1 >/dev/null || fail "fixture: grant release failed"
+  [ "$(cat "$state/.watcher-down")" = "pending:handling:$gen" ] || fail "fixture: marker is $(cat "$state/.watcher-down")"
+  env "PATH=$fakebin:$PATH" "FM_HOME=$state/.." "FM_STATE_OVERRIDE=$state" FM_POLL=1 FM_SIGNAL_GRACE=1 \
+    FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 "$WATCH" > "$out" 2> "$dir/watch.err" &
+  pid=$!
+  wait_for_watcher_lock "$pid" "$state" || fail "watcher never started"
+  wait_for_exit "$pid" 150 || fail "a fresh watcher held the inherited episode's unheld row without a wake"
+  grep -Fx 'check: rearm-resurface' "$out" >/dev/null || fail "watcher closed without the recovery wake: $(cat "$out")"
+  [ "$(cat "$state/.watcher-down")" = "announced:downtime:$gen" ] \
+    || fail "the inherited episode changed generation: $(cat "$state/.watcher-down")"
+  grep -q 't2.status' "$state/.wake-queue" || fail "the watcher consumed the unheld row"
+  FM_STATE_OVERRIDE="$state" "$DRAIN" --ack-through "$seq" --recovery-generation "$gen" >/dev/null 2>&1 \
+    || fail "main's printed acknowledgement no longer works"
+  grep -q 'main-row' "$state/.wake-queue" && fail "main's acknowledgement left its presented row"
+  err=$(FM_STATE_OVERRIDE="$state" "$DRAIN" 2>&1 >/dev/null) || fail "re-drain failed: $err"
+  printf '%s\n' "$err" | grep -q -- "--ack-through 2 --recovery-generation $gen\$" \
+    || fail "the unheld row was not re-presented on the same generation: $err"
+  pass "a fresh watcher start recovers an inherited handling episode holding rows nobody holds"
+}
+
 test_quiet_arm_check_ignores_held_and_dead_locks() {
   local state holder holder_pid sleeper_pid start out i
   state="$(make_case quiet-arm-held)/state"
@@ -4231,6 +4273,7 @@ test_ack_deadline_represents_an_overdue_episode_once_per_deadline
 test_ack_deadline_retires_only_an_empty_handling_episode
 test_ack_deadline_represent_agrees_with_the_acknowledgement
 test_ack_deadline_unblocks_a_handling_successor
+test_inherited_handling_episode_with_unheld_rows_recovers_at_a_fresh_watcher_start
 test_stale_recovery_generation_cannot_touch_a_newer_episode
 test_stale_ack_that_consumes_nothing_names_the_current_wake
 test_branch_stale_ack_that_consumes_nothing_names_its_granted_wake

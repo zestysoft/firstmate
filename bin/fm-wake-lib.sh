@@ -1179,6 +1179,33 @@ _fm_recovery_marker_handling_settled() {
   fm_lock_release "$FM_WAKE_QUEUE_LOCK"
 }
 
+# Reopen the named generation's handling episode as pending downtime on that
+# same generation, so the watcher re-presents rows an acknowledgement left that
+# no actor holds (docs/watcher-continuity.md "What an acknowledgement
+# retires"). The caller holds the queue lock, which orders before the marker
+# lock here exactly as in the handling-settled transition above. Returns 0 when
+# the episode was reopened, 1 when the marker no longer reads that
+# generation's handling episode (an append already reopened it, or a newer
+# episode replaced it), and 2 when the marker could not be read or written.
+_fm_recovery_marker_reopen_handling() {  # <marker> <generation>
+  local marker=$1 generation=$2 lock status=1
+  [ -n "$generation" ] || return 2
+  lock="${marker}.lock"
+  fm_lock_acquire_wait "$lock" || return 2
+  if ! fm_recovery_marker_read "$marker"; then
+    fm_lock_release "$lock"
+    return 2
+  fi
+  case "$FM_RECOVERY_MARKER_TOKEN" in
+    pending:handling:"$generation"|announced:handling:"$generation")
+      status=0
+      _fm_recovery_marker_write_locked "$marker" downtime "$generation" || status=2
+      ;;
+  esac
+  fm_lock_release "$lock"
+  return "$status"
+}
+
 _fm_recovery_marker_ack() {
   local marker=$1 expected_generation=$2 lock tmp line
   [ -n "$expected_generation" ] || return 2
@@ -1426,11 +1453,11 @@ fm_recovery_marker_arm_quiet() {  # <marker>
   fm_recovery_marker_read "$marker" && [ "$FM_RECOVERY_MARKER_TOKEN" = "$before" ]
 }
 
-# Apply the owner-documented announced-episode arm transition atomically with
-# the queue read. Handling successors and foreground checkpoints must not call
-# this transition.
+# Apply the owner-documented non-successor start transition (announced and
+# inherited pending-handling episodes) atomically with the queue read.
+# Handling successors and foreground checkpoints must not call this transition.
 _fm_recovery_marker_reopen_announced() {
-  local marker=$1 bound=${2:-} lock
+  local marker=$1 bound=${2:-} lock unheld
   lock="${marker}.lock"
   fm_recovery_lock_wait "$FM_WAKE_QUEUE_LOCK" "$bound" || return 1
   if ! fm_recovery_lock_wait "$lock" "$bound"; then
@@ -1446,6 +1473,20 @@ _fm_recovery_marker_reopen_announced() {
     announced:*)
       if [ -s "$FM_WAKE_QUEUE" ] \
         && ! _fm_recovery_marker_write_locked "$marker" downtime ""; then
+        fm_lock_release "$lock"
+        fm_lock_release "$FM_WAKE_QUEUE_LOCK"
+        return 1
+      fi
+      ;;
+    pending:handling:*)
+      # An inherited handling episode holding queued rows that no actor holds
+      # would never be acknowledged; reopen it on its own generation, as a
+      # close would have, so the printed acknowledgement stays valid and this
+      # start recovers them. Rows main's presentation still claims, or a live
+      # grant reserves, are being handled: leave that episode in handling.
+      unheld=$(fm_wake_unheld_rows "$STATE/.main-eligible-rows" "$(_fm_wake_live_grant_rows)") || unheld=1
+      if [ "${unheld%% *}" != 0 ] \
+        && ! _fm_recovery_marker_write_locked "$marker" downtime "${FM_RECOVERY_MARKER_TOKEN##*:}"; then
         fm_lock_release "$lock"
         fm_lock_release "$FM_WAKE_QUEUE_LOCK"
         return 1
@@ -1520,6 +1561,9 @@ fm_recovery_transition() {
     acknowledge)
       _fm_recovery_marker_ack "$marker" "$target"
       ;;
+    reopen-handling)
+      _fm_recovery_marker_reopen_handling "$marker" "$target"
+      ;;
     arm-check)
       _fm_recovery_marker_arm_check "$marker" "$bound"
       ;;
@@ -1575,6 +1619,10 @@ fm_recovery_marker_ack() {
 
 fm_recovery_marker_handling_settled() {
   fm_recovery_transition "$1" handling-settled
+}
+
+fm_recovery_marker_reopen_handling() {  # <marker> <generation>; caller holds the queue lock
+  fm_recovery_transition "$1" reopen-handling "$2"
 }
 
 fm_recovery_marker_begin_handling() {
@@ -3242,6 +3290,33 @@ fm_wake_branch_owner_matches() {  # <owner-file> [<pid>] [<generation>]
 # recorded owner is still live. Anything else means no row is reserved.
 fm_wake_branch_grant_live() {  # <rows-file> <owner-file>
   fm_wake_grant_rows_valid "$1" && fm_wake_branch_owner_matches "$2"
+}
+
+# The live branch grant's rows file under $STATE, or nothing when no grant is live.
+_fm_wake_live_grant_rows() {
+  if fm_wake_branch_grant_live "$STATE/.branch-eligible-rows" "$STATE/.branch-eligible-owner" 2>/dev/null; then
+    printf '%s\n' "$STATE/.branch-eligible-rows"
+  fi
+}
+
+# The queued rows no actor holds: neither claimed by main's presentation
+# (<main-rows>) nor reserved by a branch grant (<grant-rows>, empty when no grant
+# counts). Nobody will acknowledge those, so a handling episode must not hold
+# them (docs/watcher-continuity.md "What an acknowledgement retires"). Prints
+# "<count> <first 20 seqs, comma-separated>"; a structurally invalid row counts
+# but has no seq to name. Fails when the queue exists but cannot be read. Call
+# it under the queue lock when the answer decides a marker transition.
+fm_wake_unheld_rows() {  # <main-rows> <grant-rows>
+  [ -f "$FM_WAKE_QUEUE" ] || { printf '0 \n'; return 0; }
+  awk -F '\t' -v main="$1" -v grant="$2" '
+    BEGIN {
+      if (main != "") while ((getline line < main) > 0) held[line] = 1
+      if (grant != "") while ((getline line < grant) > 0) held[line] = 1
+    }
+    NF < 5 || $2 !~ /^[0-9]+$/ { n++; next }
+    !($2 in held) { n++; if (shown++ < 20) seqs = seqs (seqs == "" ? "" : ",") $2 }
+    END { printf "%d %s\n", n, (n > shown && shown > 0 ? seqs ",..." : seqs) }
+  ' "$FM_WAKE_QUEUE"
 }
 
 # How many queued rows <actor> can act on right now - exactly the rows a drain
