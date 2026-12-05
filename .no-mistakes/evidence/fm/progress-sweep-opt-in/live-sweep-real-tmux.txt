@@ -1,0 +1,37 @@
+== Real tmux server on private socket /tmp/fml.NQnpW5/tmux-501/default
+flaky
+
+== Scenario A: tmux answers the inventory (fmlab has only window 'flaky')
+$ fm-progress-sweep.sh --all   # tmux healthy
+orphan	noendpoint	worker-dead
+orphan	barepane	worker-dead
+orphan	gonewin	worker-dead
+progressing	flaky	idle-watched
+(exit 0)
+
+== Scenario B: tmux cannot answer (socket made unreachable: chmod 000)
+tmux list-windows -> error connecting to /private/tmp/fml.NQnpW5/tmux-501/default (Permission denied)
+$ fm-progress-sweep.sh --all   # tmux unreadable
+orphan	noendpoint	worker-dead
+orphan	barepane	worker-dead
+progressing	gonewin	endpoint-unreadable
+progressing	flaky	endpoint-unreadable
+(exit 0)
+
+== Scenario C: comma-quoted repo and project capacity
+tasks-axi ready row:
+  comma-unit,queued,task,"demo,tools","A title, with \"quotes\", and commas"
+$ fm-progress-sweep.sh --all   # demo,tools full (holder occupies demo,tools)
+progressing	noendpoint	hold-captain
+progressing	barepane	hold-captain
+progressing	gonewin	hold-captain
+progressing	flaky	hold-captain
+progressing	comma-unit	project-capacity-full
+(exit 0)
+$ fm-progress-sweep.sh --all   # only demo full (holder occupies demo)
+progressing	noendpoint	hold-captain
+progressing	barepane	hold-captain
+progressing	gonewin	hold-captain
+progressing	flaky	hold-captain
+orphan	comma-unit	queued-ready
+(exit 0)
