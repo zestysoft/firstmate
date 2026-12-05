@@ -1,0 +1,6 @@
+=== s2-stalled-read-keeps-work (rc=1, 5s)
+--- lsof calls:
+13:06:03 lsof -b -w -a -d cwd -p 66956 -Fpn
+  -> simulated NAS stall (sleep 60)
+--- teardown stderr:
+REFUSED: cannot determine leaked processes under /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-teardown-tests.7IPRwd/live-s2/wt for task-x1 (lsof failed); preserving the worktree/tasktmp for manual inspection or retry.

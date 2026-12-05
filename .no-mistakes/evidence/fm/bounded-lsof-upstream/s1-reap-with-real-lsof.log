@@ -1,0 +1,6 @@
+=== s1-reap-with-real-lsof (rc=0, 5s)
+--- lsof calls:
+13:05:57 lsof -b -w -a -d cwd -p 64368 -Fpn
+13:05:57 lsof -b -w -a -d cwd -p 64368 -Fpn
+--- teardown stderr:
+teardown: reaping leaked worktree process(es) for task-x1: 64368

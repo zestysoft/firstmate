@@ -1,0 +1,13 @@
+=== s4-orphaned-lock-recovered (rc=0, 3s)
+--- lsof calls:
+(none)
+--- teardown stderr:
+fatal: Unable to create '/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-teardown-tests.7IPRwd/live-s4/project/.git/worktrees/wt/index.lock': File exists.
+teardown: worktree return failed with transient git lock (/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-teardown-tests.7IPRwd/live-s4/project/.git/worktrees/wt/index.lock); waiting 0s and retrying (1/3)
+fatal: Unable to create '/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-teardown-tests.7IPRwd/live-s4/project/.git/worktrees/wt/index.lock': File exists.
+teardown: worktree return failed with transient git lock (/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-teardown-tests.7IPRwd/live-s4/project/.git/worktrees/wt/index.lock); waiting 0s and retrying (2/3)
+fatal: Unable to create '/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-teardown-tests.7IPRwd/live-s4/project/.git/worktrees/wt/index.lock': File exists.
+teardown: worktree return failed with transient git lock (/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-teardown-tests.7IPRwd/live-s4/project/.git/worktrees/wt/index.lock); waiting 0s and retrying (3/3)
+fatal: Unable to create '/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-teardown-tests.7IPRwd/live-s4/project/.git/worktrees/wt/index.lock': File exists.
+teardown: removed provably-stale git lock /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-teardown-tests.7IPRwd/live-s4/project/.git/worktrees/wt/index.lock (age >= 1s, no live holder) and retrying worktree return
+teardown: worktree return succeeded after stale-lock cleanup
