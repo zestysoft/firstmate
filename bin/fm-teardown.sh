@@ -2627,7 +2627,7 @@ task_snapshot_pane_tree() {  # prints the pane's processes and their tree/group,
 task_candidate_pids_from_table() {
   local leader=$1 dir=$2 extra=${3:-} canon='' table
   [ -z "$dir" ] || canon=$(cd "$dir" 2>/dev/null && pwd -P) || canon=''
-  table=$(fm_run_timed 5 ps -U "$(id -u)" -o pid=,ppid=,pgid=,command= 2>/dev/null </dev/null) || return 1
+  table=$(fm_run_timed 5 ps -U "$(id -un)" -o pid=,ppid=,pgid=,command= 2>/dev/null </dev/null) || return 1
   [ -n "$table" ] || return 1
   printf '%s\n' "$table" | awk -v leaders="$(printf '%s' "$leader" | tr '\n' ',')" -v dir="$dir" -v canon="$canon" -v self="$$" -v extra="$(printf '%s' "$extra" | tr '\n' ',')" -v base="$(printf '%s' "${TASK_BASELINE_PIDS:-}" | tr '\n' ',')" -v hgrps="$(printf '%s' "${TASK_HOLDER_PGIDS:-}" | tr '\n' ',')" '
     BEGIN {
@@ -2828,7 +2828,7 @@ reap_task_worktree_processes() {  # <label> <dir>...
   local label=$1 pids pid identity current_pids i pass=1 max_passes=3
   local -a tracked_pids tracked_identities remaining_pids remaining_identities
   shift
-  TASK_BASELINE_PIDS=$(fm_run_timed 5 ps -U "$(id -u)" -o pid= 2>/dev/null </dev/null | tr -d ' ') || TASK_BASELINE_PIDS=
+  TASK_BASELINE_PIDS=$(fm_run_timed 5 ps -U "$(id -un)" -o pid= 2>/dev/null </dev/null | tr -d ' ') || TASK_BASELINE_PIDS=
   TASK_HOLDER_PGIDS=
   if ! command -v lsof >/dev/null 2>&1; then
     reap_task_backend_process_group "$label"
