@@ -1,0 +1,54 @@
+== main row + branch-granted row queued (live branch holder)
+$ bash -c . bin/fm-wake-lib.sh; fm_wake_append check main-row p1; fm_wake_append check branch-row p2
+[exit 0]
+== main drain
+$ bin/fm-wake-drain.sh
+1796470292	1	check	main-row	p1
+[exit 0]
+WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 40561.1796470292.Nvr7RE
+marker before: pending:handling:40561.1796470292.Nvr7RE
+queue lines:        2
+== run the printed ack exactly
+$ bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 40561.1796470292.Nvr7RE
+[exit 0]
+marker after: acked:handling:40561.1796470292.Nvr7RE
+queue:
+2	check	branch-row
+== main drain again (cut must not repeat)
+$ bin/fm-wake-drain.sh
+WAKE ROWS HELD BY SUPERVISION BRANCH: 1 queued row(s) (2) are granted to the live supervision branch, which presents and acknowledges them.
+[exit 0]
+== a later wake opens a fresh episode
+$ bash -c . bin/fm-wake-lib.sh; fm_wake_append check later-row p3
+[exit 0]
+marker: pending:downtime:42000.1796470295.U3nqMd
+== branch drain + ack (main's row 3 still queued)
+$ env FM_SUPERVISION_ACTOR=branch bin/fm-wake-drain.sh
+1796470292	2	check	branch-row	p2
+[exit 0]
+WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 2 --recovery-generation 42000.1796470295.U3nqMd
+$ env FM_SUPERVISION_ACTOR=branch bin/fm-wake-drain.sh --ack-through 2 --recovery-generation 42000.1796470295.U3nqMd
+[exit 0]
+queue:
+3	check	later-row
+== adversarial: row arriving after presentation keeps episode, ack says why
+$ bin/fm-wake-drain.sh
+1796470295	3	check	later-row	p3
+[exit 0]
+WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 3 --recovery-generation 42000.1796470295.U3nqMd
+/tmp/fm-lab-drive.sh: line 4: 40778 Terminated: 15          sleep 300
+$ bash -c . bin/fm-wake-lib.sh; fm_wake_append check late-row p4
+[exit 0]
+$ bin/fm-wake-drain.sh --ack-through 3 --recovery-generation 42000.1796470295.U3nqMd
+wake drain: acknowledged wakes through 3 (1 row(s) consumed); the recovery episode stays open because 1 row(s) of yours are still queued that this acknowledgement does not cover (they arrived after presentation); re-run bin/fm-wake-drain.sh and use the WAKE_ACK_REQUIRED command it prints
+[exit 0]
+marker: pending:downtime:42000.1796470295.U3nqMd
+== follow the advice: drain, ack again -> retires
+$ bin/fm-wake-drain.sh
+1796470297	4	check	late-row	p4
+[exit 0]
+WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 4 --recovery-generation 42000.1796470295.U3nqMd
+$ bin/fm-wake-drain.sh --ack-through 4 --recovery-generation 42000.1796470295.U3nqMd
+[exit 0]
+marker: acked:handling:42000.1796470295.U3nqMd
+queue lines:        0
