@@ -329,7 +329,7 @@
 #     hours with no live task meta to attribute them to once teardown had
 #     already removed it). reap_task_worktree_processes inspects the task's
 #     own processes - its tmux pane tree and process group (snapshotted before
-#     the pane closes) and any process whose command line names the worktree
+#     the pane closes; a failed snapshot refuses with the pane still open) and any process whose command line names the worktree
 #     or tasktmp root - and reads the cwd of just those pids with a bounded
 #     non-blocking `lsof -a -d cwd -p` (see pids_with_cwd_under). It never runs
 #     a whole-system lsof: that reads every process's cwd, so one process on an
