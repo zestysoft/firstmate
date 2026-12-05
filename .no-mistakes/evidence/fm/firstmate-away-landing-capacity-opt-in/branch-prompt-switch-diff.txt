@@ -1,0 +1,9 @@
+## bin/fm-branch-prompt.sh in a lab home: diff of system prompt, switch off (<) vs config/away-landing-capacity present (>)
+99c99
+< - `bin/fm-pr-merge.sh`: a merge the words call for proceeds when the pull request is green at its live head, synchronously, under the record lock; which pull request the words meant is your reading, and any green merge is mechanically permitted while the record exists.
+---
+> - `bin/fm-pr-merge.sh`: a merge the words call for, or one MAIN's standing authority already covers attended (a green, in-scope pull request of a task whose recorded merge posture is yolo=on), proceeds when the pull request is green at its live head, synchronously, under the record lock; which pull request the words meant is your reading, and any green merge is mechanically permitted while the record exists.
+104c104
+< - `bin/fm-merge-local.sh` still refuses you: local-only landing waits for the captain in both postures.
+---
+> - `bin/fm-merge-local.sh` still refuses you: local-only landing waits for the captain in both postures, except in a home with `config/away-landing-capacity`, where a finished, verified, in-scope local-only task whose recorded merge posture is yolo=on lands exactly as MAIN would land it attended; any other task lands only for MAIN with `--attended-override` on an explicit captain instruction naming that landing, which the script refuses you because you cannot hear the captain, so it waits for the captain's return even when the words name it: report it with verdict captain.

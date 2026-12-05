@@ -1,0 +1,33 @@
+## S1 switch OFF (no config/away-landing-capacity): every ordinary record counts, no reads
+$ FM_AFK_CONTRACT_CREW_STATE_BIN=slow-reader.sh bin/fm-afk-contract.sh live-workers --explain
+slow-1: counted - ordinary task record
+slow-2: counted - ordinary task record
+slow-3: counted - ordinary task record
+slow-4: counted - ordinary task record
+slow-5: counted - ordinary task record
+5
+exit=0 elapsed=0s
+
+## S2 switch ON, fake slow reader (2s/read, reports paused), whole-scan limit 3s, 5 lanes
+$ FM_TEST_AFK_CONTRACT_SCAN_TIMEOUT=3 FM_AFK_CONTRACT_CREW_STATE_BIN=slow-reader.sh bin/fm-afk-contract.sh live-workers --explain
+slow-1: not counted - paused, a declared external wait
+slow-2: counted - current state unreadable (exit 124), so not proven parked
+slow-3: counted - scan time limit reached before this lane was read, so not proven parked
+slow-4: counted - scan time limit reached before this lane was read, so not proven parked
+slow-5: counted - scan time limit reached before this lane was read, so not proven parked
+4
+exit=0 elapsed=3s
+
+## S3 switch ON, same slow reader, default limits (60s scan, 20s/read): all lanes read, none counted
+slow-1: not counted - paused, a declared external wait
+slow-2: not counted - paused, a declared external wait
+slow-3: not counted - paused, a declared external wait
+slow-4: not counted - paused, a declared external wait
+slow-5: not counted - paused, a declared external wait
+0
+exit=0 elapsed=11s
+
+## S4 switch ON, one lane whose reader hangs 40s, default limits: per-read 20s limit still cuts it, lane counted busy
+slow-1: counted - current state unreadable (exit 124), so not proven parked
+1
+exit=0 elapsed=20s
