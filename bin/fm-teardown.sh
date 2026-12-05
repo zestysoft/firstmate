@@ -275,10 +275,13 @@
 #   2. Other treehouse return failures still abort immediately and loudly (no retry).
 #   3. If every retry still hits the lock signature and the lock remains, it is removed
 #      and the return tried once more ONLY when the lock is provably stale per
-#      bin/fm-lock-lib.sh's fm_lock_is_provably_stale, passing the worktree dir as the
-#      companion directory and FM_STALE_WORKTREE_LOCK_AGE_SECS (default 30s) as the age
-#      threshold. That shared proof owns the exact lsof-holder, mtime-age, and fail-safe
-#      rules.
+#      task_lock_is_provably_stale, which runs bin/fm-lock-lib.sh's
+#      fm_lock_is_provably_stale with the holder check narrowed to this task's own
+#      candidate processes, passing the worktree dir as the companion directory and
+#      FM_STALE_WORKTREE_LOCK_AGE_SECS (default 30s) as the age threshold. That shared
+#      proof owns the exact lsof-holder, mtime-age, and fail-safe rules. A lock in a
+#      child lane's worktree or home is never provably stale here: this task's
+#      processes cannot account for it.
 #   4. If retries exhaust and the lock is not provably stale, teardown fails as loudly
 #      as a normal return failure and notes that the lock persisted across the retry
 #      window. A missing `lsof`, or a lock that fails any stale check, is treated as
@@ -2035,7 +2038,8 @@ worktree_git_lock_path() {
 
 # The lock-staleness proof (lsof holder check, mtime age, fail-safe defaults)
 # is owned by bin/fm-lock-lib.sh's fm_lock_is_provably_stale, sourced above.
-# Teardown passes the worktree dir as the companion directory and its own
+# Teardown reaches it through task_lock_is_provably_stale (task-scoped holders),
+# passing the worktree dir as the companion directory and its own
 # STALE_WORKTREE_LOCK_AGE_SECS threshold.
 
 worktree_safety_blocked_by_lock() {
