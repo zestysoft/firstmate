@@ -46,6 +46,8 @@ ACK_THROUGH=
 ACK_GENERATION=
 ACK_REMOVED=0
 ACK_RETIRE_READY=false
+UNHELD_COUNT=0
+UNHELD_SEQS=
 PRESENTED_MAX=0
 ACK_FINGERPRINTS=
 ACK_NOTICE_FINGERPRINTS=
@@ -224,6 +226,31 @@ presented_max_row() { # <rows-file>
   else
     printf '0\n'
   fi
+}
+
+# After main's acknowledgement cut, under the queue lock: the queued rows no
+# actor holds (fm_wake_unheld_rows), with only a live grant holding branch rows.
+# A branch acknowledgement does not use this: the supervision host settles the
+# episode after the branch turn (bin/fm-supervision-host.sh). Sets UNHELD_COUNT
+# and UNHELD_SEQS.
+unheld_rows_locked() {
+  local grant='' out
+  if fm_wake_branch_grant_live "$ELIGIBLE_ROWS_FILE" "$ELIGIBLE_OWNER_FILE" 2>/dev/null; then
+    grant=$ELIGIBLE_ROWS_FILE
+  fi
+  out=$(fm_wake_unheld_rows "$MAIN_ROWS_FILE" "$grant") || return 1
+  UNHELD_COUNT=${out%% *}
+  UNHELD_SEQS=${out#* }
+}
+
+# Main's presented rows still queued above an acknowledgement's cutoff, for
+# the message that names them (read after the lock, like the counts above).
+main_rows_above_cutoff() {
+  awk -F '\t' -v main="$MAIN_ROWS_FILE" -v cutoff="$ACK_THROUGH" '
+    BEGIN { while ((getline line < main) > 0) owned[line] = 1 }
+    NF >= 5 && ($2 in owned) && $2 > cutoff { if (shown++ < 20) seqs = seqs (seqs == "" ? "" : ",") $2 }
+    END { print (seqs == "" ? "none found now" : seqs) }
+  ' "$FM_WAKE_QUEUE" 2>/dev/null
 }
 
 case "${1:-}" in
@@ -865,15 +892,15 @@ if [ -n "$ACK_THROUGH" ]; then
   else
     PRESENTED_MAX=$(presented_max_row "$MAIN_ROWS_FILE") || exit 1
   fi
-  if [ "$ACTOR" = main ]; then
-    # Preserve main's original whole-cutoff acknowledgement contract: a direct
-    # or replayed main ack still owns every unreserved row through its cutoff,
-    # so claim those again under the queue lock and none is stranded merely
-    # because it was not present during the earlier drain. A row above the
-    # cutoff arrived after presentation and was never shown to main, so it
-    # stays unowned for whichever actor presents it next; claiming it here
-    # would hand every later away-session wake back to main. A live branch
-    # grant remains excluded by claim_main_rows_locked.
+  if [ "$ACTOR" = main ] && [ ! -e "$MAIN_ROWS_FILE" ] && [ ! -L "$MAIN_ROWS_FILE" ]; then
+    # A main ack consumes only the rows at or below its cutoff that its drain
+    # presented (the claim file). Any other row - one that arrived after
+    # presentation, or one a supervision-branch grant held and then released -
+    # was never shown to main, so it stays queued and the unheld hand-back
+    # below reopens the episode for it. Only an ack with no claim on record (a
+    # direct ack, or a replay after the claim was consumed) falls back to the
+    # whole-cutoff contract and claims every unreserved row through its cutoff;
+    # a live branch grant remains excluded by claim_main_rows_locked.
     claim_main_rows_locked "$ACK_THROUGH" || exit 1
   fi
   if [ "$ACTOR" = branch ]; then
@@ -983,6 +1010,24 @@ if [ -n "$ACK_THROUGH" ]; then
   else
     consume_actor_rows_locked "$MAIN_ROWS_FILE" "$ACK_THROUGH" || exit 1
   fi
+  if [ "$ACTOR" = main ] && [ "$ACK_RETIRE_READY" != true ] && [ "$RECOVERY_ACK_MOVED" != true ]; then
+    if ! unheld_rows_locked; then
+      printf 'wake drain: acknowledged wakes through %s, but the queue could not be re-read to find rows nobody holds; run bin/fm-wake-drain.sh now and use the WAKE_ACK_REQUIRED command it prints\n' \
+        "$ACK_THROUGH" >&2
+      exit 1
+    fi
+    if [ "$UNHELD_COUNT" -gt 0 ]; then
+      fm_recovery_marker_reopen_handling "$RECOVERY_MARKER" "$ACK_GENERATION"
+      case $? in
+        0|1) ;;
+        *)
+          printf 'wake drain: acknowledged wakes through %s, but %s queued row(s) nobody holds (%s) could not be handed back to the watcher; run bin/fm-wake-drain.sh now and use the WAKE_ACK_REQUIRED command it prints\n' \
+            "$ACK_THROUGH" "$UNHELD_COUNT" "$UNHELD_SEQS" >&2
+          exit 1
+          ;;
+      esac
+    fi
+  fi
   fm_lock_release "$FM_WAKE_QUEUE_LOCK"
   DRAIN_LOCK_HELD=false
   if [ "$ACK_REMOVED" -eq 0 ] && [ "$PRESENTED_MAX" -gt "$ACK_THROUGH" ]; then
@@ -1003,9 +1048,13 @@ if [ -n "$ACK_THROUGH" ]; then
           "$ACK_THROUGH" "$PRESENTED_MAX" >&2
         ;;
     esac
+  elif [ "$ACTOR" = main ] && [ "$ACK_RETIRE_READY" != true ] && [ "$RECOVERY_ACK_MOVED" != true ] \
+    && [ "$UNHELD_COUNT" -gt 0 ]; then
+    printf 'wake drain: acknowledged wakes through %s (%s row(s) consumed); the recovery episode stays open because %s row(s) are still queued (%s) that were never presented to you (they arrived after presentation or a supervision-branch grant released them), so the watcher re-presents them as a recovery wake; run bin/fm-wake-drain.sh now and use the WAKE_ACK_REQUIRED command it prints\n' \
+      "$ACK_THROUGH" "$ACK_REMOVED" "$UNHELD_COUNT" "$UNHELD_SEQS" >&2
   elif [ "$ACTOR" = main ] && [ "$ACK_RETIRE_READY" != true ] && [ "$RECOVERY_ACK_MOVED" != true ]; then
-    printf 'wake drain: acknowledged wakes through %s (%s row(s) consumed); the recovery episode stays open because %s row(s) of yours are still queued that this acknowledgement does not cover (they arrived after presentation); re-run bin/fm-wake-drain.sh and use the WAKE_ACK_REQUIRED command it prints\n' \
-      "$ACK_THROUGH" "$ACK_REMOVED" "$(fm_wake_actor_pending_count main "$ELIGIBLE_ROWS_FILE" "$ELIGIBLE_OWNER_FILE")" >&2
+    printf 'wake drain: acknowledged wakes through %s (%s row(s) consumed); the recovery episode stays open because rows presented to you above this cutoff are still queued (%s); acknowledge them with the newest WAKE_ACK_REQUIRED command, or re-run bin/fm-wake-drain.sh and use the one it prints\n' \
+      "$ACK_THROUGH" "$ACK_REMOVED" "$(main_rows_above_cutoff)" >&2
   elif [ "$RECOVERY_ACK_MOVED" = true ]; then
     printf 'wake drain: acknowledged wakes through %s (%s row(s) consumed), but a newer recovery episode is pending; re-run bin/fm-wake-drain.sh and use the new WAKE_ACK_REQUIRED command\n' \
       "$ACK_THROUGH" "$ACK_REMOVED" >&2

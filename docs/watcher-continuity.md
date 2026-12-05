@@ -251,6 +251,7 @@ The away return brief treats a still-open handling episode as a wake in progress
 An unacknowledged downtime generation is announced at most once.
 The first recovery marks that generation announced, and later empty-queue arms leave it announced until durable work or interrupted handling makes recovery pending again.
 A non-successor watcher start checks the durable queue and recovery marker under their locks.
+A `pending:handling` episode it inherits stays in handling while every queued row is claimed by main's presentation or reserved by a live branch grant, because a start inside a handling window must not re-present rows still being handled; when some queued row is held by neither, nobody will acknowledge it, so the start reopens the episode as pending downtime on the same generation and recovers it, the way a close would have.
 A running watcher's per-poll arm check takes those locks only when an unlocked read could need a transition: an announced or handling episode, or an absent or acknowledged marker beside an empty queue, has nothing to announce or recover, so that poll settles without either lock (`fm_recovery_marker_arm_quiet` in `bin/fm-wake-lib.sh` owns why that read equals the locked one).
 If an announced-but-unacknowledged episode has an empty queue, the arm leaves that generation announced, making repeated empty-queue arms idempotent while a long-poll source is merely alive.
 If a durable row arrived after the announcement, the arm opens a fresh pending downtime generation so buried work still resurfaces once.
@@ -280,8 +281,11 @@ An acknowledgement carries two separable facts:
 A generation mismatch therefore does not block consumption of rows through that sequence.
 It is a non-fatal result that names its own remedy: re-drain, then acknowledge the newer episode.
 
+A main acknowledgement consumes only the rows at or below its cutoff that its drain presented, falling back to every unreserved row through the cutoff only when no presented claim is on record (see "Acknowledgement cutoffs").
 The acknowledgement retires the marker only when no rows remain after sequence-bound consumption, except that a main acknowledgement ignores rows a live branch grant holds, which the branch presents and acknowledges itself.
-When a main acknowledgement leaves main rows it does not cover, it prints how many and why instead of returning silently; one that retires the episode without consuming any row says so.
+A main acknowledgement that cannot retire the episode never leaves it in handling over rows no actor holds - rows outside main's presented claim and outside a live branch grant - because nobody would acknowledge them and the arm check would wait forever; after a branch turn the supervision host settles the episode instead.
+It reopens that episode as pending downtime on the same generation, so the watcher re-presents those rows as a recovery wake and the printed acknowledgement stays valid.
+A main acknowledgement names the rows it left and the next step instead of returning silently: rows never presented to it, or rows its own newer presentation still holds; one that retires the episode without consuming any row says so.
 A concurrently appended wake has a higher sequence, remains queued, and keeps the episode pending for presentation.
 Consequently, a watcher close during handling republishes the same generation as pending and forces one recovery turn even when no queue row remains, while the outstanding generation-bound acknowledgement stays valid.
 An acknowledged episode does not freeze the generation, because the next downtime after it opens an episode of its own.
@@ -289,7 +293,7 @@ An acknowledged episode does not freeze the generation, because the next downtim
 ### Unacknowledged episodes
 
 A handling episode is open from the drain that presents its rows until the generation-bound acknowledgement.
-Without a deadline nothing else ends it: a handling turn that never acknowledges leaves the marker at `pending:handling` or `announced:handling`, and the arm check answers wait for it on every cycle, so its rows are never presented again.
+Without a deadline only a durable append or a watcher close ends it: a handling turn that never acknowledges leaves the marker at `pending:handling` or `announced:handling`, and a running watcher's arm check answers wait for it on every cycle, so its rows are not presented again until then.
 The opt-in [acknowledgement deadline](configuration.md#wake-acknowledgement-deadline-configwake-ack-deadline) bounds that wait in `_fm_recovery_marker_arm_check` and its lock-free probe in `fm_recovery_marker_arm_quiet` (`bin/fm-wake-lib.sh`).
 The marker's last write time is the episode's age, because every presentation, announcement, and handling start rewrites it.
 An episode older than the deadline whose rows are still queued is announced again on the same generation, which delivers one visible recovery wake and leaves the original acknowledgement command valid.
@@ -359,8 +363,10 @@ Failing the whole drain would strand the usable rows too.
 | Main `--ack-through <SEQ>` | Only claimed main rows at or below the cutoff. |
 | Branch | Only claimed branch rows at or below its cutoff. |
 
-A main acknowledgement first claims every unreserved row at or below its cutoff, so none is stranded.
-It leaves a row above the cutoff that arrived after presentation unowned, so an away-session grant can still take it rather than handing every later wake back to main.
+A main acknowledgement deletes only the rows at or below its cutoff that its drain presented (`state/.main-eligible-rows`).
+A row it never saw - one that arrived after presentation, or one a supervision-branch grant held and then released - stays queued, and the acknowledgement hands it back to the watcher (see "What an acknowledgement retires"); a duplicate presentation is acceptable, a dropped wake is not.
+Only an acknowledgement with no presented claim on record (a direct ack, or a replay after the claim was consumed) claims every unreserved row at or below its cutoff, so none is stranded.
+Neither form claims a row above the cutoff, so an away-session grant can still take it rather than handing every later wake back to main.
 
 Every settled branch prompt releases any residual grant.
 So an omitted or failed acknowledgement leaves the durable row available to a later main drain.

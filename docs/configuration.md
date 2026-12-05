@@ -831,7 +831,7 @@ The flag is a home-local preference and is not inherited by secondmate homes.
 ## Wake acknowledgement deadline (config/wake-ack-deadline)
 
 By default a wake a handling turn has presented but never acknowledged holds its recovery episode open with no time bound.
-Every later watcher cycle then treats that episode as being handled, so its queued rows are never presented again, and a handling marker with nothing left queued stays in place until someone removes it.
+A running watcher and every handling successor then treat that episode as being handled, so its queued rows are not presented again until a durable append or a watcher close reopens it, and a handling marker with nothing left queued stays in place until someone removes it.
 Create the optional local, gitignored regular file `config/wake-ack-deadline` containing a positive whole number of seconds to bound that wait.
 An absent, empty, zero, or non-numeric value keeps the unbounded default.
 Choose a value comfortably longer than the longest legitimate handling turn, because a turn still running when the deadline passes is re-presented too.
