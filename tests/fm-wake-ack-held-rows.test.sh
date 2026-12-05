@@ -121,6 +121,34 @@ test_ack_consuming_nothing_is_never_silent() {
   pass "an ack that consumes nothing prints why, and a retiring one says so"
 }
 
+test_branch_ack_with_main_rows_queued_is_not_told_to_rerun() {
+  local dir state holder ack gen out rc
+  dir=$(make_case branch-ack-main-rows)
+  state="$dir/state"
+  append_wake "$state" check main-row p1
+  append_wake "$state" check branch-row p2
+  sleep 120 &
+  holder=$!
+  FM_STATE_OVERRIDE="$state" "$GRANT" activate "$holder" g1 >/dev/null || fail "grant activate failed"
+  FM_STATE_OVERRIDE="$state" "$GRANT" publish g1 2 >/dev/null || fail "grant publish failed"
+  FM_SUPERVISION_ACTOR=branch FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/drain.out" 2> "$dir/drain.err" \
+    || fail "branch drain failed: $(cat "$dir/drain.err")"
+  ack=$(sed -n 's/^WAKE_ACK_REQUIRED: .*--ack-through \([0-9]*\) .*/\1/p' "$dir/drain.err")
+  gen=$(sed -n 's/^WAKE_ACK_REQUIRED: .*--recovery-generation \(.*\)$/\1/p' "$dir/drain.err")
+  [ -n "$ack" ] && [ -n "$gen" ] || { kill "$holder" 2>/dev/null; fail "branch drain printed no acknowledgement: $(cat "$dir/drain.err")"; }
+  out=$(FM_SUPERVISION_ACTOR=branch FM_STATE_OVERRIDE="$state" "$DRAIN" --ack-through "$ack" --recovery-generation "$gen" 2>&1)
+  rc=$?
+  kill "$holder" 2>/dev/null
+  [ "$rc" -eq 0 ] || fail "branch ack exited $rc: [$out]"
+  grep -q 'branch-row' "$state/.wake-queue" && fail "the branch's acknowledged row survived its ack"
+  grep -q 'main-row' "$state/.wake-queue" || fail "the branch's ack consumed main's row"
+  case "$out" in
+    *"re-run bin/fm-wake-drain.sh"*) fail "a successful branch ack was told to drain again: [$out]" ;;
+  esac
+  pass "a branch ack that leaves main's rows queued is not told to drain again"
+}
+
 test_ack_retires_episode_while_branch_holds_other_rows
 test_ack_with_row_above_cutoff_keeps_episode_and_says_why
 test_ack_consuming_nothing_is_never_silent
+test_branch_ack_with_main_rows_queued_is_not_told_to_rerun

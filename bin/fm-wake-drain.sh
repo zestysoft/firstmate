@@ -944,7 +944,7 @@ if [ -n "$ACK_THROUGH" ]; then
   ACK_RETIRE_READY=false
   if [ ! -s "$DRAIN_TMP" ]; then
     ACK_RETIRE_READY=true
-  elif [ "$ACTOR" = main ] && rows_file_valid "$ELIGIBLE_ROWS_FILE" 2>/dev/null \
+  elif [ "$ACTOR" = main ] && fm_wake_branch_grant_live "$ELIGIBLE_ROWS_FILE" "$ELIGIBLE_OWNER_FILE" 2>/dev/null \
     && ! awk -F '\t' -v seqs="$ELIGIBLE_ROWS_FILE" '
       BEGIN { while ((getline line < seqs) > 0) held[line] = 1 }
       !(NF >= 5 && $2 in held) { other = 1 }
@@ -1003,9 +1003,9 @@ if [ -n "$ACK_THROUGH" ]; then
           "$ACK_THROUGH" "$PRESENTED_MAX" >&2
         ;;
     esac
-  elif [ "$ACK_RETIRE_READY" != true ] && [ "$RECOVERY_ACK_MOVED" != true ]; then
-    printf 'wake drain: acknowledged wakes through %s (%s row(s) consumed); the recovery episode stays open because %s row(s) are still queued that this acknowledgement does not cover (they arrived after presentation or belong to another actor); re-run bin/fm-wake-drain.sh and use the WAKE_ACK_REQUIRED command it prints\n' \
-      "$ACK_THROUGH" "$ACK_REMOVED" "$(awk 'END { print NR }' "$FM_WAKE_QUEUE")" >&2
+  elif [ "$ACTOR" = main ] && [ "$ACK_RETIRE_READY" != true ] && [ "$RECOVERY_ACK_MOVED" != true ]; then
+    printf 'wake drain: acknowledged wakes through %s (%s row(s) consumed); the recovery episode stays open because %s row(s) of yours are still queued that this acknowledgement does not cover (they arrived after presentation); re-run bin/fm-wake-drain.sh and use the WAKE_ACK_REQUIRED command it prints\n' \
+      "$ACK_THROUGH" "$ACK_REMOVED" "$(fm_wake_actor_pending_count main "$ELIGIBLE_ROWS_FILE" "$ELIGIBLE_OWNER_FILE")" >&2
   elif [ "$RECOVERY_ACK_MOVED" = true ]; then
     printf 'wake drain: acknowledged wakes through %s (%s row(s) consumed), but a newer recovery episode is pending; re-run bin/fm-wake-drain.sh and use the new WAKE_ACK_REQUIRED command\n' \
       "$ACK_THROUGH" "$ACK_REMOVED" >&2
