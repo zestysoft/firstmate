@@ -1,0 +1,9 @@
+## Stop hook command (from plain checkout at d8d369c2):
+[ -z "${FM_TASK_ID:-}" ] || exit 0; [ -z "${GROK_AGENT:-}${GROK_HOOK_EVENT:-}" ] || exit 0; exec "$CLAUDE_PROJECT_DIR"/bin/fm-waiting-on-you.sh --claude
+
+## primary session (FM_TASK_ID unset): exit=0
+stdout: {"systemMessage":"Waiting on you: unknown - the captain holds could not be read"}
+
+## task worker (FM_TASK_ID=demo-task): exit=0
+stdout: <empty>
+

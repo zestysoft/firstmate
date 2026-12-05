@@ -1,0 +1,4 @@
+ok - shared primary scope is inert for task workers and active for the primary session
+bash: /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-primary-hook-scope.8cYU0Q/commands/claude/bin/fm-waiting-on-you.sh: No such file or directory
+bash: line 0: exec: /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-primary-hook-scope.8cYU0Q/commands/claude/bin/fm-waiting-on-you.sh: cannot execute: No such file or directory
+not ok - claude primary registration invoked 10 of 11 hook commands

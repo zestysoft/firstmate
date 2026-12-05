@@ -1,0 +1,2 @@
+ok - shared primary scope is inert for task workers and active for the primary session
+not ok - claude registration invoked a primary hook under FM_TASK_ID
