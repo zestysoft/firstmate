@@ -45,6 +45,7 @@ RECOVERY_ACK_MOVED=false
 ACK_THROUGH=
 ACK_GENERATION=
 ACK_REMOVED=0
+ACK_RETIRE_READY=false
 PRESENTED_MAX=0
 ACK_FINGERPRINTS=
 ACK_NOTICE_FINGERPRINTS=
@@ -937,7 +938,21 @@ if [ -n "$ACK_THROUGH" ]; then
     fi
   fi
   ACK_REMOVED=$(( $(awk 'END { print NR }' "$FM_WAKE_QUEUE") - $(awk 'END { print NR }' "$DRAIN_TMP") ))
+  # Rows a live branch grant holds are the branch's to present and acknowledge,
+  # so main's ack retires its own episode once nothing else remains. A row main
+  # never saw (above the cutoff) or any unreserved row still keeps it open.
+  ACK_RETIRE_READY=false
   if [ ! -s "$DRAIN_TMP" ]; then
+    ACK_RETIRE_READY=true
+  elif [ "$ACTOR" = main ] && fm_wake_branch_grant_live "$ELIGIBLE_ROWS_FILE" "$ELIGIBLE_OWNER_FILE" 2>/dev/null \
+    && ! awk -F '\t' -v seqs="$ELIGIBLE_ROWS_FILE" '
+      BEGIN { while ((getline line < seqs) > 0) held[line] = 1 }
+      !(NF >= 5 && $2 in held) { other = 1 }
+      END { exit !other }
+    ' "$DRAIN_TMP"; then
+    ACK_RETIRE_READY=true
+  fi
+  if [ "$ACK_RETIRE_READY" = true ]; then
     fm_recovery_marker_ack "$RECOVERY_MARKER" "$ACK_GENERATION"
     RECOVERY_ACK_STATUS=$?
     case "$RECOVERY_ACK_STATUS" in
@@ -988,9 +1003,15 @@ if [ -n "$ACK_THROUGH" ]; then
           "$ACK_THROUGH" "$PRESENTED_MAX" >&2
         ;;
     esac
+  elif [ "$ACTOR" = main ] && [ "$ACK_RETIRE_READY" != true ] && [ "$RECOVERY_ACK_MOVED" != true ]; then
+    printf 'wake drain: acknowledged wakes through %s (%s row(s) consumed); the recovery episode stays open because %s row(s) of yours are still queued that this acknowledgement does not cover (they arrived after presentation); re-run bin/fm-wake-drain.sh and use the WAKE_ACK_REQUIRED command it prints\n' \
+      "$ACK_THROUGH" "$ACK_REMOVED" "$(fm_wake_actor_pending_count main "$ELIGIBLE_ROWS_FILE" "$ELIGIBLE_OWNER_FILE")" >&2
   elif [ "$RECOVERY_ACK_MOVED" = true ]; then
     printf 'wake drain: acknowledged wakes through %s (%s row(s) consumed), but a newer recovery episode is pending; re-run bin/fm-wake-drain.sh and use the new WAKE_ACK_REQUIRED command\n' \
       "$ACK_THROUGH" "$ACK_REMOVED" >&2
+  elif [ "$ACK_REMOVED" -eq 0 ]; then
+    printf 'wake drain: recovery episode retired through %s; no queued row of yours at or below it needed consuming\n' \
+      "$ACK_THROUGH" >&2
   fi
   exit 0
 fi
