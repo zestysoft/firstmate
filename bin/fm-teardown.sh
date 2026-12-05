@@ -2582,7 +2582,12 @@ conclude_task_no_mistakes_run() {  # <worktree>
 # process-info` (fm_backend_herdr_pane_process_pids). A backend with no such
 # helper (every other pane backend today) names no leader, so only the
 # command-line roots apply there; a missing leader is never made up for with a
-# whole-system scan.
+# whole-system scan. teardown says so once (task_backend_names_pane_leader).
+task_backend_names_pane_leader() {  # <backend>
+  case "${1:-}" in tmux|herdr) return 0 ;; esac
+  return 1
+}
+
 task_pane_leader_pids() {
   local session pane
   case "${BACKEND:-}" in
@@ -3279,13 +3284,13 @@ EOF
 # t3code_secondmate_home_shutdown_barrier: T3 detaches a provider session as a
 # separate effect after its thread's archive reads back, so the secondmate's
 # Claude or Codex process, and anything it started, can still be running in
-# the home after the proven archive. Worker teardown's worktree reaper never
-# runs for a secondmate, so the same structural reaper runs here, over the
-# home, before it is returned or removed; without lsof nothing can prove the
-# home is quiet, and the home and its records are kept.
+# the home after the proven archive. t3code cannot name that provider's process
+# (it has no pane leader), and only a whole-system scan could find it by cwd,
+# which teardown never runs: nothing can prove the home is quiet, so the home
+# and its records are kept.
 t3code_secondmate_home_shutdown_barrier() {  # <home> <task-id>
-  t3code_secondmate_lsof_check "$2" "$1" || return 1
-  reap_task_worktree_processes "secondmate home" "$1"
+  echo "REFUSED: backend t3code cannot name T3 secondmate $2's pane leader, so its provider processes cannot be proven to have left $1; preserving the home and its records" >&2
+  return 1
 }
 
 remove_firstmate_home() {  # <home> <label> <task-id> <backend>
@@ -4183,6 +4188,8 @@ fi
 
 # Taken before any close: once the pane is gone its strays reparent to init and
 # only this record still ties them to the task (see pids_with_cwd_under).
+task_backend_names_pane_leader "${BACKEND:-}" \
+  || echo "teardown: backend ${BACKEND:-<none>} cannot name $ID's pane leader; only command-line and recorded roots are checked for live processes" >&2
 TASK_SNAPSHOT_PIDS=$(task_snapshot_pane_tree 2>/dev/null) || TASK_SNAPSHOT_PIDS=
 
 # A Herdr pane's top-level shell lives in its leased copy, so the reap and the
