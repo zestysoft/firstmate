@@ -1,0 +1,42 @@
+################ off
+== mode=off; config/: 
+== fm-progress-sweep.sh --all:
+progressing	waiting	paused
+orphan	unlanded	worker-dead-after-done
+orphan	deadworker	worker-dead
+rc=0
+== watcher still running after 2s (heartbeat absorbed); stopping it
+-- watcher stdout (wake reason):
+-- heartbeat-streak: 4
+-- wake-queue rows:
+(none)
+-- triage log progress lines:
+################ on
+== mode=on; config/: progress-sweep 
+== fm-progress-sweep.sh --all:
+progressing	waiting	paused
+orphan	unlanded	worker-dead-after-done
+orphan	deadworker	worker-dead
+rc=0
+== watcher exited rc=0 after 4s (woke)
+-- watcher stdout (wake reason):
+check: progress-orphan unlanded worker-dead-after-done (+1 more)
+-- heartbeat-streak: 0
+-- wake-queue rows:
+check	progress-orphan:unlanded	check: progress-orphan unlanded worker-dead-after-done
+check	progress-orphan:deadworker	check: progress-orphan deadworker worker-dead
+-- triage log progress lines:
+################ hung
+== mode=hung; config/: progress-sweep 
+== fm-progress-sweep.sh --all:
+progressing	waiting	paused
+orphan	unlanded	worker-dead-after-done
+orphan	deadworker	worker-dead
+rc=0
+== watcher exited rc=0 after 5s (woke)
+-- watcher stdout (wake reason):
+check: progress-sweep failed: timed out after 2s
+-- heartbeat-streak: 0
+-- wake-queue rows:
+check	progress-sweep-error	check: progress-sweep failed: timed out after 2s
+-- triage log progress lines:
