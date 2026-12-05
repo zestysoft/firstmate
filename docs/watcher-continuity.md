@@ -281,6 +281,7 @@ An acknowledgement carries two separable facts:
 A generation mismatch therefore does not block consumption of rows through that sequence.
 It is a non-fatal result that names its own remedy: re-drain, then acknowledge the newer episode.
 
+A main acknowledgement consumes only the rows at or below its cutoff that its drain presented, falling back to every unreserved row through the cutoff only when no presented claim is on record (see "Acknowledgement cutoffs").
 The acknowledgement retires the marker only when no rows remain after sequence-bound consumption, except that a main acknowledgement ignores rows a live branch grant holds, which the branch presents and acknowledges itself.
 A main acknowledgement that cannot retire the episode never leaves it in handling over rows no actor holds - rows outside main's presented claim and outside a live branch grant - because nobody would acknowledge them and the arm check would wait forever; after a branch turn the supervision host settles the episode instead.
 It reopens that episode as pending downtime on the same generation, so the watcher re-presents those rows as a recovery wake and the printed acknowledgement stays valid.
@@ -362,8 +363,10 @@ Failing the whole drain would strand the usable rows too.
 | Main `--ack-through <SEQ>` | Only claimed main rows at or below the cutoff. |
 | Branch | Only claimed branch rows at or below its cutoff. |
 
-A main acknowledgement first claims every unreserved row at or below its cutoff, so none is stranded.
-It leaves a row above the cutoff that arrived after presentation unowned, so an away-session grant can still take it rather than handing every later wake back to main.
+A main acknowledgement deletes only the rows at or below its cutoff that its drain presented (`state/.main-eligible-rows`).
+A row it never saw - one that arrived after presentation, or one a supervision-branch grant held and then released - stays queued, and the acknowledgement hands it back to the watcher (see "What an acknowledgement retires"); a duplicate presentation is acceptable, a dropped wake is not.
+Only an acknowledgement with no presented claim on record (a direct ack, or a replay after the claim was consumed) claims every unreserved row at or below its cutoff, so none is stranded.
+Neither form claims a row above the cutoff, so an away-session grant can still take it rather than handing every later wake back to main.
 
 Every settled branch prompt releases any residual grant.
 So an omitted or failed acknowledgement leaves the durable row available to a later main drain.

@@ -892,15 +892,15 @@ if [ -n "$ACK_THROUGH" ]; then
   else
     PRESENTED_MAX=$(presented_max_row "$MAIN_ROWS_FILE") || exit 1
   fi
-  if [ "$ACTOR" = main ]; then
-    # Preserve main's original whole-cutoff acknowledgement contract: a direct
-    # or replayed main ack still owns every unreserved row through its cutoff,
-    # so claim those again under the queue lock and none is stranded merely
-    # because it was not present during the earlier drain. A row above the
-    # cutoff arrived after presentation and was never shown to main, so it
-    # stays unowned for whichever actor presents it next; claiming it here
-    # would hand every later away-session wake back to main. A live branch
-    # grant remains excluded by claim_main_rows_locked.
+  if [ "$ACTOR" = main ] && [ ! -e "$MAIN_ROWS_FILE" ] && [ ! -L "$MAIN_ROWS_FILE" ]; then
+    # A main ack consumes only the rows at or below its cutoff that its drain
+    # presented (the claim file). Any other row - one that arrived after
+    # presentation, or one a supervision-branch grant held and then released -
+    # was never shown to main, so it stays queued and the unheld hand-back
+    # below reopens the episode for it. Only an ack with no claim on record (a
+    # direct ack, or a replay after the claim was consumed) falls back to the
+    # whole-cutoff contract and claims every unreserved row through its cutoff;
+    # a live branch grant remains excluded by claim_main_rows_locked.
     claim_main_rows_locked "$ACK_THROUGH" || exit 1
   fi
   if [ "$ACTOR" = branch ]; then

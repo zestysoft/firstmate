@@ -200,6 +200,42 @@ test_ack_hands_back_rows_a_released_grant_left() {
   pass "an ack that leaves a row nobody holds hands it back to the watcher on the same generation"
 }
 
+# The released row sits below main's cutoff: the grant held row 1 while main
+# was presented only row 2, so main's ack through 2 must not consume row 1 it
+# never saw, and must hand it back to the watcher on the same generation.
+test_ack_hands_back_released_row_below_cutoff() {
+  local dir state ack gen out arm
+  dir=$(make_case released-below-cutoff)
+  state="$dir/state"
+  append_wake "$state" signal task1.status p1
+  append_wake "$state" check main-row p2
+  FM_STATE_OVERRIDE="$state" "$GRANT" activate "$$" g1 >/dev/null || fail "grant activate failed"
+  FM_STATE_OVERRIDE="$state" "$GRANT" publish g1 1 >/dev/null || fail "grant publish failed"
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/drain.out" 2> "$dir/drain.err" || fail "drain failed"
+  ack=$(sed -n 's/^WAKE_ACK_REQUIRED: .*--ack-through \([0-9]*\) .*/\1/p' "$dir/drain.err")
+  gen=$(sed -n 's/^WAKE_ACK_REQUIRED: .*--recovery-generation \(.*\)$/\1/p' "$dir/drain.err")
+  [ "$ack" = 2 ] && [ -n "$gen" ] || fail "fixture: main was not presented only row 2: $(cat "$dir/drain.err")"
+  grep -q 'task1.status' "$dir/drain.out" && fail "fixture: main was presented the granted row"
+  FM_STATE_OVERRIDE="$state" "$GRANT" release g1 >/dev/null || fail "grant release failed"
+  out=$(FM_STATE_OVERRIDE="$state" "$DRAIN" --ack-through "$ack" --recovery-generation "$gen" 2>&1) \
+    || fail "ack failed: $out"
+  grep -q 'main-row' "$state/.wake-queue" && fail "main's presented row survived its ack"
+  grep -q 'task1.status' "$state/.wake-queue" || fail "the released row below the cutoff was consumed without being presented"
+  [ "$(cat "$state/.watcher-down")" = "pending:downtime:$gen" ] \
+    || fail "the ack did not hand the released row back on the same generation: $(cat "$state/.watcher-down")"
+  arm=$(arm_check_action "$state") || fail "arm check failed"
+  [ "$arm" = recover ] || fail "the watcher would not re-present the released row (arm check: $arm)"
+  case "$out" in
+    *"still queued (1)"*"run bin/fm-wake-drain.sh now"*) ;;
+    *) fail "the ack did not name the unpresented row and the next step: [$out]" ;;
+  esac
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/again.out" 2> "$dir/again.err" || fail "re-drain failed"
+  grep -q 'task1.status' "$dir/again.out" || fail "the re-drain did not present the released row: $(cat "$dir/again.out")"
+  grep -q "^WAKE_ACK_REQUIRED: .*--ack-through 1 --recovery-generation $gen\$" "$dir/again.err" \
+    || fail "the re-presentation did not keep the generation: $(cat "$dir/again.err")"
+  pass "an ack never consumes a released row below its cutoff that main was not presented"
+}
+
 test_ack_below_a_newer_presentation_keeps_handling_and_names_it() {
   local dir state ack gen out
   dir=$(make_case newer-presentation)
@@ -230,3 +266,4 @@ test_ack_consuming_nothing_is_never_silent
 test_branch_ack_with_main_rows_queued_is_not_told_to_rerun
 test_ack_hands_back_rows_a_released_grant_left
 test_ack_below_a_newer_presentation_keeps_handling_and_names_it
+test_ack_hands_back_released_row_below_cutoff
