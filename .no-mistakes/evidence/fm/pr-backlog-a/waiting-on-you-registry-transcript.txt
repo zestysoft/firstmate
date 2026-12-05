@@ -1,0 +1,41 @@
+### S1 registry cut off by read limit (FM_SNAPSHOT_REGISTRY_BYTES=16) before any entry
+before-fix d8d369c2: Waiting on you: 0
+  [exit 0]
+head 8b2b12d1: Waiting on you: 0 (secondmate holds not counted)
+  [exit 0]
+
+### S2 no registry file at all
+before-fix d8d369c2: Waiting on you: 0
+  [exit 0]
+head 8b2b12d1: Waiting on you: 0
+  [exit 0]
+
+### S3 registry present, empty, fully read
+before-fix d8d369c2: Waiting on you: 0
+  [exit 0]
+head 8b2b12d1: Waiting on you: 0
+  [exit 0]
+
+### S4 registry with one entry, default limit
+before-fix d8d369c2: Waiting on you: 0 (secondmate holds not counted)
+  [exit 0]
+head 8b2b12d1: Waiting on you: 0 (secondmate holds not counted)
+  [exit 0]
+
+### S5 registry cut off mid-file after non-entry lines (FM_SNAPSHOT_REGISTRY_BYTES=200)
+before-fix d8d369c2: Waiting on you: 0
+  [exit 0]
+head 8b2b12d1: Waiting on you: 0 (secondmate holds not counted)
+  [exit 0]
+
+### S6 one live hold + truncated registry (FM_SNAPSHOT_REGISTRY_BYTES=16)
+before-fix d8d369c2: Waiting on you: 1 - Spend on the rental [money]
+  [exit 0]
+head 8b2b12d1: Waiting on you: 1 (secondmate holds not counted) - Spend on the rental [money]
+  [exit 0]
+
+### S7 Claude Stop-hook form, truncated registry (head)
+{"systemMessage":"Waiting on you: 0 (secondmate holds not counted)"}
+
+### S8 raw captain-calls projection, truncated registry (head)
+{"count":0,"aged":0,"calls":[],"secondmates_uncounted":true}
