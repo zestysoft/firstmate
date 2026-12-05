@@ -1,0 +1,23 @@
+== A: whole-system lsof hangs; pane child holds worktree ==
+teardown rc=0 elapsed=5s
+pane child pid=93064 alive_after=no
+worktree present_after=yes
+-- lsof invocations (hang unless -p):
+-b -w -a -d cwd -p 93041,93053,93064 -Fpn
+-b -w -a -d cwd -p 93041,93053,93064 -Fpn
+-- whole-system lsof calls (no -p): 0
+0
+-- teardown stderr:
+teardown: reaping leaked worktree process(es) for task-x1: 93053 93064
+
+== B: per-pid cwd read of task process times out ==
+teardown rc=1 elapsed=4s
+pane child pid=97751 alive_after=yes
+worktree present_after=yes
+-- lsof invocations (hang unless -p):
+-b -w -a -d cwd -p 97741,97746,97751 -Fpn
+-- whole-system lsof calls (no -p): 0
+0
+-- teardown stderr:
+REFUSED: cannot determine leaked processes under /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-teardown-tests.bVgtz5/live-hang/wt for task-x1 (lsof failed); preserving the worktree/tasktmp for manual inspection or retry.
+

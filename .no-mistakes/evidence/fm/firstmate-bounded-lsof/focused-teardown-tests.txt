@@ -1,0 +1,11 @@
+ok - teardown narrows the cwd scan to candidate processes and completes while a volume hangs lsof
+ok - a timed-out read of a task process's cwd refuses teardown and keeps the work
+ok - a stale index.lock is proven abandoned from the task's processes alone while whole-system lsof hangs
+ok - an orphan outside the task's process groups is never inspected or blamed on the task
+ok - an unreadable process table refuses teardown with no whole-system lsof, keeping the work in place
+ok - a herdr pane's own process is found from its process-info and reaped without any whole-system lsof
+ok - a leaked descendant process rooted under the task's worktree is reaped by teardown, not left surviving
+ok - a leaked descendant process rooted under the task's per-task tasktmp is reaped by teardown too
+ok - a stray naming the tasktmp through a symlinked spelling is still found and reaped
+ok - missing lsof falls back to reaping the tmux pane process group
+ok - an erroring lsof scan refuses teardown and preserves the task
