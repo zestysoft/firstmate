@@ -1,0 +1,10 @@
+### Scenario 4 (adversarial): task lane state/lab-job-0.meta exists, 1 ready item queued, switch ON
+(drained+acked through 1)
+RESULT: watcher still running after 8s (no wake)
+watcher: stopped pid=76351
+watcher stdout:
+watcher stderr (tail):
+idle-queue rows in state/.wake-queue: 0
+idle-queue markers: .idle-queue-ready-cache .idle-queue-tick 
+(lane meta removed)
+(drained+acked through 0)

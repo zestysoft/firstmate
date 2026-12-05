@@ -1,0 +1,14 @@
+### Scenario 4 (adversarial): a task lane exists (state/lab-job-0.meta) while ready work is queued
+fm_idle_fleet_ready_count fresh -> 0
+RESULT: watcher exited (woke) after ~0s
+watcher stdout:
+check: rearm-resurface
+watcher stderr (tail):
+idle-queue rows in state/.wake-queue: 1
+1796440060	1	check	idle-queue	check: idle fleet with queued work: 1 ready backlog item(s) and no task lane for 0s - dispatch them, or hold what should wait
+idle-queue markers: .idle-queue-ready-cache .idle-queue-since .idle-queue-tick .idle-queue-woken 
+(lane meta removed)
+### Scenario 4b: away posture (state/.afk) with ready work, no lane
+fm_idle_fleet_ready_count fresh -> 0
+### Scenario 4c: persistent secondmate lane only -> still counts as idle
+fm_idle_fleet_ready_count fresh -> 1

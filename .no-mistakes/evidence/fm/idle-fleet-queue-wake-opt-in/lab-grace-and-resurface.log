@@ -1,0 +1,26 @@
+### Scenario 5a: idle+ready episode just started, FM_IDLE_QUEUE_GRACE_SECS=1800 -> quiet inside the grace
+RESULT: watcher still running after 8s (no wake)
+watcher: stopped pid=85303
+watcher stdout:
+watcher stderr (tail):
+idle-queue rows in state/.wake-queue: 0
+idle-queue markers: .idle-queue-ready-cache .idle-queue-since .idle-queue-tick 
+(drained+acked through 0)
+### Scenario 5b: same episode, .idle-queue-since backdated 31 minutes -> wakes once past the grace
+-rw-r--r--@ 1 user  staff  0 Dec  4 18:38:26 2026 /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-lab.Je76TK/state/.idle-queue-since
+RESULT: watcher exited (woke) after ~0s
+watcher stdout:
+check: idle fleet with queued work: 1 ready backlog item(s) and no task lane for 1861s - dispatch them, or hold what should wait
+watcher stderr (tail):
+idle-queue rows in state/.wake-queue: 1
+1796440167	2	check	idle-queue	check: idle fleet with queued work: 1 ready backlog item(s) and no task lane for 1861s - dispatch them, or hold what should wait
+idle-queue markers: .idle-queue-ready-cache .idle-queue-since .idle-queue-tick .idle-queue-woken 
+(drained+acked through 2)
+### Scenario 5c: immediately after, same state, new cycle -> no second wake (FM_IDLE_QUEUE_RESURFACE_SECS default 14400)
+RESULT: watcher still running after 8s (no wake)
+watcher: stopped pid=92461
+watcher stdout:
+watcher stderr (tail):
+idle-queue rows in state/.wake-queue: 0
+idle-queue markers: .idle-queue-ready-cache .idle-queue-since .idle-queue-tick .idle-queue-woken 
+(drained+acked through 0)

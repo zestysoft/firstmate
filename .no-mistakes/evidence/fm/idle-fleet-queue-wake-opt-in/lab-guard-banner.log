@@ -1,0 +1,10 @@
+### Scenario 6: switch ON, 1 ready item, no lane, no live watcher (beacon 1h stale) -> fm-guard.sh banner names the ready work
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+●  WATCHER DOWN - SUPERVISION IS OFF
+●  1 ready queued item(s) with no task lane, but no watcher has a fresh beacon (last beat: 3600s ago, grace 300s).
+●  Trust the emitted supervision protocol for this harness; do not use shell & for watcher repair.
+●  This is a supervision warning only; the guarded operation WILL still run.
+●  watcher supervision needs Stop-owned automatic recovery; inspect the hook registration and startup status before ending the turn.
+●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+### Scenario 6b: same, switch OFF -> guard silent
+(guard exit=0, output above if any)

@@ -1,0 +1,33 @@
+## lab home: /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.OglLHU (switch OFF)
+$ fm-tasks-axi.sh add demo-1
+help[2]:
+  - Run `tasks-axi start demo-1` to move it to in flight
+  - Run `tasks-axi block demo-1 --by <other>` to record a dependency
+$ fm-tasks-axi.sh ready
+count: 1
+ready[1]{id,state,kind,repo,title}:
+  demo-1,queued,task,demo,queued work demo-1
+ready_public_followups: 0 delivery-ready obligations
+help[1]:
+$ fm-guard.sh (switch off)
+guard exit=0
+$ fm-watch.sh for 6s (switch off, grace 0)
+{run-worktree}/bin/fm-backend.sh: line 1172: 96767 Terminated: 15          sleep "$POLL"
+watch exit=
+(no idle-queue row in state/.wake-queue)
+
+## switch ON: touch config/idle-fleet-queue-wake
+$ fm-guard.sh (switch on)
+$ fm-watch.sh (switch on, grace 0)
+check: rearm-resurface
+watch exit=
+$ state/.wake-queue
+
+## adversarial: a task lane exists (state/x.meta)
+ready_count=0
+## adversarial: away record state/.afk
+ready_count=0
+## adversarial: item held
+ready_count=0
+## unhold inside cache window -> cached 0 must give way
+ready_count=1

@@ -1,0 +1,11 @@
+### Scenario 1: switch OFF (no config/idle-fleet-queue-wake), lab home, no lane, 1 ready item
+config/: []
+count: 1
+supervision predicate: NEEDED=false READY_QUEUED=0
+RESULT: watcher still running after 10s (no wake)
+watcher: stopped pid=51643
+/tmp/claude-01M9-drv/watch-run.sh: line 10: 51643 Terminated: 15          $L env FM_POLL=1 FM_SIGNAL_GRACE=1 FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999 FM_SECONDMATE_LIVENESS_SECS=99999999 FM_IDLE_QUEUE_CHECK_SECS=1 FM_IDLE_QUEUE_GRACE_SECS=0 "$@" bin/fm-watch.sh > "$LAB/w-$label.out" 2> "$LAB/w-$label.err"
+watcher stdout:
+watcher stderr (tail):
+idle-queue rows in state/.wake-queue: 0
+idle-queue markers: .idle-queue-tick 

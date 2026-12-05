@@ -1,0 +1,13 @@
+1..10
+ok - the ready count is reused inside FM_IDLE_QUEUE_CHECK_SECS until the backlog changes, and read again when stale, missing, or unreadable
+ok - a cached zero gives way to work made ready inside the window
+ok - a non-markdown tasks-axi adapter reads fresh on every call and leaves the cache alone
+ok - without config/idle-fleet-queue-wake an idle fleet with queued work needs no supervision and never wakes
+ok - an idle fleet with ready queued work wakes once and keeps supervision armed
+ok - a genuinely empty or fully held queue neither wakes nor needs supervision
+ok - a parked lane holding a finished result is a deliberate state, not an idle-fleet stall
+ok - an idle persistent secondmate does not hide ready work in its parent's queue
+ok - away and quiet postures keep their existing supervision need and wakes
+ok - the idle-fleet wake waits out its grace and repeats only on its long cadence
+FM_TEST_COMPLETE
+exit=0
