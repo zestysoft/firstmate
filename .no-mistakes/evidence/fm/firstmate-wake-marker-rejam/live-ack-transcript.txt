@@ -1,0 +1,70 @@
+=== SCENARIO A: released grant row ABOVE main's cutoff ===
+$ {run-worktree}/bin/fm-wake-grant.sh activate 79665 g1
+[exit 0]
+$ {run-worktree}/bin/fm-wake-grant.sh publish g1 2
+[exit 0]
+$ fm-wake-drain.sh  (main drain)
+1796488271	1	check	main-row	p1
+WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 79668.1796488271.llz1oL
+-- marker: pending:handling:79668.1796488271.llz1oL
+-- queue rows: 1:main-row 2:task2.status 
+$ {run-worktree}/bin/fm-wake-grant.sh release g1
+[exit 0]
+$ {run-worktree}/bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 79668.1796488271.llz1oL
+wake drain: acknowledged wakes through 1 (1 row(s) consumed); the recovery episode stays open because 1 row(s) are still queued (2) that were never presented to you (they arrived after presentation or a supervision-branch grant released them), so the watcher re-presents them as a recovery wake; run bin/fm-wake-drain.sh now and use the WAKE_ACK_REQUIRED command it prints
+[exit 0]
+-- marker: pending:downtime:79668.1796488271.llz1oL
+-- queue rows: 2:task2.status 
+$ fm-wake-drain.sh  (re-drain)
+1796488271	2	signal	task2.status	p2
+WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 2 --recovery-generation 79668.1796488271.llz1oL
+$ {run-worktree}/bin/fm-wake-drain.sh --ack-through 2 --recovery-generation 79668.1796488271.llz1oL
+[exit 0]
+-- marker: acked:handling:79668.1796488271.llz1oL
+-- queue rows: 
+
+=== SCENARIO B (adversarial): released grant row BELOW main's cutoff ===
+$ {run-worktree}/bin/fm-wake-grant.sh activate 79665 g1
+[exit 0]
+$ {run-worktree}/bin/fm-wake-grant.sh publish g1 1
+[exit 0]
+$ fm-wake-drain.sh  (main drain)
+1796488275	2	check	main-row	p2
+WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 2 --recovery-generation 81383.1796488274.2vCyU5
+-- marker: pending:handling:81383.1796488274.2vCyU5
+-- queue rows: 1:task1.status 2:main-row 
+$ {run-worktree}/bin/fm-wake-grant.sh release g1
+[exit 0]
+$ {run-worktree}/bin/fm-wake-drain.sh --ack-through 2 --recovery-generation 81383.1796488274.2vCyU5
+wake drain: acknowledged wakes through 2 (1 row(s) consumed); the recovery episode stays open because 1 row(s) are still queued (1) that were never presented to you (they arrived after presentation or a supervision-branch grant released them), so the watcher re-presents them as a recovery wake; run bin/fm-wake-drain.sh now and use the WAKE_ACK_REQUIRED command it prints
+[exit 0]
+-- marker: pending:downtime:81383.1796488274.2vCyU5
+-- queue rows: 1:task1.status 
+$ fm-wake-drain.sh  (re-drain)
+1796488274	1	signal	task1.status	p1
+WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 81383.1796488274.2vCyU5
+$ {run-worktree}/bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 81383.1796488274.2vCyU5
+[exit 0]
+-- marker: acked:handling:81383.1796488274.2vCyU5
+-- queue rows: 
+
+=== SCENARIO C: ack below a newer presentation keeps handling and names the row ===
+WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 83042.1796488278.QXAzGj
+WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 2 --recovery-generation 83042.1796488278.QXAzGj
+$ {run-worktree}/bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 83042.1796488278.QXAzGj
+wake drain: acknowledged wakes through 1 (1 row(s) consumed); the recovery episode stays open because rows presented to you above this cutoff are still queued (2); acknowledge them with the newest WAKE_ACK_REQUIRED command, or re-run bin/fm-wake-drain.sh and use the one it prints
+[exit 0]
+-- marker: pending:handling:83042.1796488278.QXAzGj
+-- queue rows: 2:second 
+$ {run-worktree}/bin/fm-wake-drain.sh --ack-through 2 --recovery-generation 83042.1796488278.QXAzGj
+[exit 0]
+-- marker: acked:handling:83042.1796488278.QXAzGj
+-- queue rows: 
+
+=== SCENARIO D: live grant still holds a row; main ack retires (PR17 regression) ===
+WAKE_ACK_REQUIRED: after handling completes run bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 84558.1796488280.lEKEdz
+$ {run-worktree}/bin/fm-wake-drain.sh --ack-through 1 --recovery-generation 84558.1796488280.lEKEdz
+[exit 0]
+-- marker: acked:handling:84558.1796488280.lEKEdz
+-- queue rows: 2:branch-row 
+/tmp/fm-live-scn.sh: line 55: 79665 Terminated: 15          sleep 600

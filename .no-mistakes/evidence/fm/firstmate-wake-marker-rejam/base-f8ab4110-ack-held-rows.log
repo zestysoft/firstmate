@@ -1,0 +1,5 @@
+ok - a main ack retires its episode while a live branch grant holds other rows
+ok - a row arriving after presentation keeps the episode and the ack says so
+ok - an ack that consumes nothing prints why, and a retiring one says so
+ok - a branch ack that leaves main's rows queued is not told to drain again
+not ok - the ack left the released row behind a handling episode: pending:handling:4667.1796488317.7VK3uF
