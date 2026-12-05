@@ -3284,13 +3284,15 @@ EOF
 # t3code_secondmate_home_shutdown_barrier: T3 detaches a provider session as a
 # separate effect after its thread's archive reads back, so the secondmate's
 # Claude or Codex process, and anything it started, can still be running in
-# the home after the proven archive. t3code cannot name that provider's process
-# (it has no pane leader), and only a whole-system scan could find it by cwd,
-# which teardown never runs: nothing can prove the home is quiet, so the home
-# and its records are kept.
+# the home after the proven archive. Worker teardown's worktree reaper never
+# runs for a secondmate, so the same structural reaper runs here, over the
+# home, before it is returned or removed. t3code cannot name the provider's
+# pane leader, so the reaper keeps its other roots and says so; without lsof
+# nothing can read a candidate's cwd, and the home and its records are kept.
 t3code_secondmate_home_shutdown_barrier() {  # <home> <task-id>
-  echo "REFUSED: backend t3code cannot name T3 secondmate $2's pane leader, so its provider processes cannot be proven to have left $1; preserving the home and its records" >&2
-  return 1
+  t3code_secondmate_lsof_check "$2" "$1" || return 1
+  echo "teardown: backend t3code cannot name T3 secondmate $2's pane leader; only command-line and recorded roots are checked for live processes in $1" >&2
+  reap_task_worktree_processes "secondmate home" "$1"
 }
 
 remove_firstmate_home() {  # <home> <label> <task-id> <backend>

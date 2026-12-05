@@ -2166,7 +2166,7 @@ test_scout_teardown_stops_and_archives_before_slot_return() {
 }
 
 test_secondmate_teardown_archives_thread_before_home_removal_without_project_delete() {
-  local home data state config id out rc thread=mcp:4e0f2a6b-9d3c-4b5e-af4f-0123456789cd archive_line harness=${1:-claude} journal=''
+  local home data state config id out rc thread=mcp:4e0f2a6b-9d3c-4b5e-af4f-0123456789cd archive_line harness=${1:-claude} journal='' nolsof
   t3_require_tomllib test_secondmate_teardown_archives_thread_before_home_removal_without_project_delete || return 0
   command -v lsof >/dev/null 2>&1 || { printf 'note: %s skipped: lsof is required to prove a process left the home\n' "${FUNCNAME[0]}"; return 0; }
   id=$(t3_uid "t3smtdz1-$harness")
@@ -2194,7 +2194,7 @@ test_secondmate_teardown_archives_thread_before_home_removal_without_project_del
   FM_T3_HOME="$home" t3_world_set 'w.probePath = process.env.FM_T3_HOME'
   # T3 detaches the provider asynchronously after the archive reads back, so a
   # process rooted in the home can outlive the proven archive.
-  (cd "$home/state" && exec sleep 300) &
+  (cd "$home/state" && exec -a "provider:$home" sleep 300) &
   PROVIDER_PID=$!
   out=$( PATH="$(fm_test_base_path_sans "$PATH" lsof)" FM_ROOT_OVERRIDE="$ROOT" FM_HOME="$CASE_DIR/home" \
     FM_STATE_OVERRIDE="$state" FM_DATA_OVERRIDE="$data" FM_CONFIG_OVERRIDE="$config" \
@@ -2205,23 +2205,36 @@ test_secondmate_teardown_archives_thread_before_home_removal_without_project_del
   [ -z "$(t3_dispatch_types)" ] || fail "a missing lsof must refuse before the thread is interrupted or archived, got '$(t3_dispatch_types)'"
   assert_present "$state/$id.meta" "a missing lsof keeps the endpoint record"
   [ -z "$journal" ] || assert_present "$journal" "a missing lsof keeps the T3 environment the home still runs on"
+  nolsof="$CASE_DIR/nolsof"
+  mkdir -p "$nolsof"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$nolsof/lsof"
+  chmod +x "$nolsof/lsof"
+  out=$( PATH="$nolsof:$PATH" FM_ROOT_OVERRIDE="$ROOT" FM_HOME="$CASE_DIR/home" \
+    FM_STATE_OVERRIDE="$state" FM_DATA_OVERRIDE="$data" FM_CONFIG_OVERRIDE="$config" \
+    "$ROOT/bin/fm-teardown.sh" "$id" --force 2>&1 )
+  rc=$?
+  [ "$rc" -ne 0 ] || fail "teardown must refuse when it cannot prove the home's processes ended"$'\n'"$out"
+  assert_contains "$out" "cannot determine leaked processes" "the refusal names the unproven process scan"
+  assert_present "$home/AGENTS.md" "an unproven shutdown keeps the secondmate home"
+  assert_present "$state/$id.meta" "an unproven shutdown keeps the endpoint record"
+  kill -0 "$PROVIDER_PID" 2>/dev/null || fail "the refused teardown must not have touched the provider"
   out=$( FM_ROOT_OVERRIDE="$ROOT" FM_HOME="$CASE_DIR/home" \
     FM_STATE_OVERRIDE="$state" FM_DATA_OVERRIDE="$data" FM_CONFIG_OVERRIDE="$config" \
     "$ROOT/bin/fm-teardown.sh" "$id" --force 2>&1 )
   rc=$?
-  [ "$rc" -ne 0 ] || fail "teardown must refuse while nothing can name the T3 provider still running in the home"$'\n'"$out"
-  assert_contains "$out" "backend t3code cannot name T3 secondmate $id's pane leader" "the refusal names the missing pane leader"
-  kill -0 "$PROVIDER_PID" 2>/dev/null || fail "the refused teardown must not have touched the provider"
+  expect_code 0 "$rc" "t3code secondmate teardown should succeed"$'\n'"$out"
+  assert_contains "$out" "backend t3code cannot name T3 secondmate $id's pane leader" "teardown must say the provider's pane leader cannot be named"
+  ! kill -0 "$PROVIDER_PID" 2>/dev/null || fail "a provider process rooted in the home must be ended before the home is removed"
+  wait "$PROVIDER_PID" 2>/dev/null || true
+  PROVIDER_PID=
   [ "$(t3_dispatch_types)" = "t3_thread_interrupt t3_thread_organize" ] \
     || fail "secondmate teardown must interrupt then archive exactly once and never delete the project, got '$(t3_dispatch_types)'"
   archive_line=$(t3_log_line_of 'r.tool === "t3_thread_organize"')
   [ "$(t3_request "$archive_line" 'r.probe')" = true ] || fail "the thread must be archived while the home still exists"
-  assert_present "$home/AGENTS.md" "an unprovable provider shutdown keeps the secondmate home"
-  assert_present "$state/$id.meta" "an unprovable provider shutdown keeps the endpoint record"
-  kill "$PROVIDER_PID" 2>/dev/null || true
-  wait "$PROVIDER_PID" 2>/dev/null || true
-  PROVIDER_PID=
-  pass "fm-teardown.sh backend=t3code secondmate: interrupts and archives, then keeps the home and its records because no pane leader can prove the provider left"
+  assert_absent "$home" "teardown should remove the secondmate home"
+  [ -z "$journal" ] || assert_absent "$journal" "secondmate cleanup must retire its tracked Codex overlay before removing the home"
+  assert_absent "$state/$id.meta" "teardown should remove task metadata"
+  pass "fm-teardown.sh backend=t3code secondmate: interrupts and archives, then ends the home's lingering provider process before the home is removed; an unprovable scan keeps the home"
 }
 
 test_teardown_refuses_when_t3_is_unreachable() {
@@ -2494,7 +2507,7 @@ test_pooled_t3_secondmate_home_returned_only_after_provider_exits() {
   printf '# Generated by Firstmate T3 Code\n[shell_environment_policy]\nset = { FM_HOME = "%s" }\n' "$home" > "$home/.codex/config.toml"
   ln -s "$CONFIG/t3code-token" "$home/config/t3code-token"
   fb=$(make_treehouse_fakebin "$CASE_DIR")
-  (cd "$home/state" && exec sleep 300) &
+  (cd "$home/state" && exec -a "provider:$home" sleep 300) &
   provider=$!
   cat > "$fb/treehouse" <<TH
 #!/usr/bin/env bash
@@ -2512,14 +2525,13 @@ TH
   rc=$?
   kill "$provider" 2>/dev/null || true
   wait "$provider" 2>/dev/null || true
-  [ "$rc" -ne 0 ] || fail "pooled t3code secondmate teardown must refuse while the provider cannot be named"$'\n'"$out"
-  assert_contains "$out" "backend t3code cannot name T3 secondmate $id's pane leader" "the refusal names the missing pane leader"
-  [ ! -e "$CASE_DIR/return.log" ] \
-    || fail "the slot must never be returned while the provider may still run in it, got '$(cat "$CASE_DIR/return.log")'"$'\n'"$out"
-  assert_present "$home/AGENTS.md" "the refused teardown keeps the pooled home"
-  assert_present "$state/$id.meta" "the refused teardown keeps the endpoint record"
-  [ -e "$CONFIG/t3code-token" ] || fail "the refused teardown must leave the primary's credential"
-  pass "fm-teardown.sh backend=t3code pooled secondmate: the slot is never returned while no pane leader can prove the provider ended"
+  expect_code 0 "$rc" "pooled t3code secondmate teardown should succeed"$'\n'"$out"
+  [ "$(cat "$CASE_DIR/return.log" 2>/dev/null)" = provider-gone ] \
+    || fail "the slot must be returned exactly once, after the provider process ended and without the T3 environment, got '$(cat "$CASE_DIR/return.log" 2>/dev/null)'"$'\n'"$out"
+  [ "$(t3_json_field "$home/.claude/settings.local.json" 'JSON.stringify(d)')" = '{"permissions":{"allow":["Bash(ls:*)"]},"env":{"CAPTAIN_VAR":"keep"}}' ] \
+    || fail "the home's own settings must survive while Firstmate's keys leave, got '$(cat "$home/.claude/settings.local.json")'"
+  [ -e "$CONFIG/t3code-token" ] || fail "removing the home's credential link must leave the primary's credential"
+  pass "fm-teardown.sh backend=t3code pooled secondmate: the slot returns only after the provider ended, without the T3 environment the spawn wrote"
 }
 
 # A T3 secondmate torn down as the child of another secondmate goes through
@@ -2548,22 +2560,21 @@ test_nested_t3_secondmate_home_reaped_before_removal() {
     "window=fm-$child" "endpoint_task_id=$child" "worktree=$child_home" "project=$child_home" \
     "harness=claude" "kind=secondmate" "mode=secondmate" "yolo=off" \
     "backend=t3code" "t3_thread_id=$child_thread" "t3_project_id=proj-sm" "home=$child_home"
-  (cd "$child_home/state" && exec sleep 300) &
+  (cd "$child_home/state" && exec -a "provider:$child_home" sleep 300) &
   PROVIDER_PID=$!
   out=$( FM_ROOT_OVERRIDE="$ROOT" FM_HOME="$CASE_DIR/home" \
     FM_STATE_OVERRIDE="$state" FM_DATA_OVERRIDE="$data" FM_CONFIG_OVERRIDE="$CONFIG" \
     "$ROOT/bin/fm-teardown.sh" "$id" --force 2>&1 )
   rc=$?
-  [ "$rc" -ne 0 ] || fail "forced teardown must refuse while the nested T3 secondmate's provider cannot be named"$'\n'"$out"
-  assert_contains "$out" "backend t3code cannot name T3 secondmate $child's pane leader" "the refusal names the nested secondmate's missing pane leader"
-  kill -0 "$PROVIDER_PID" 2>/dev/null || fail "the refused teardown must not have touched the nested provider"$'\n'"$out"
-  [ "$(t3_fake_calls t3_thread_organize | grep -c "$child_thread")" = 1 ] || fail "the nested secondmate's thread must be archived"
-  assert_present "$child_home/AGENTS.md" "the refusal keeps the nested secondmate home"
-  assert_present "$home/AGENTS.md" "the refusal keeps the secondmate home"
-  kill "$PROVIDER_PID" 2>/dev/null || true
+  expect_code 0 "$rc" "forced teardown of a T3 secondmate with a nested T3 secondmate should succeed"$'\n'"$out"
+  assert_contains "$out" "backend t3code cannot name T3 secondmate $child's pane leader" "teardown must say the nested provider's pane leader cannot be named"
+  ! kill -0 "$PROVIDER_PID" 2>/dev/null || fail "a provider process rooted in the nested secondmate's home must be ended before that home is removed"$'\n'"$out"
   wait "$PROVIDER_PID" 2>/dev/null || true
   PROVIDER_PID=
-  pass "fm-teardown.sh backend=t3code: a nested T3 secondmate's home is kept while no pane leader can prove its provider left"
+  [ "$(t3_fake_calls t3_thread_organize | grep -c "$child_thread")" = 1 ] || fail "the nested secondmate's thread must be archived"
+  assert_absent "$child_home" "teardown should remove the nested secondmate home"
+  assert_absent "$home" "teardown should remove the secondmate home"
+  pass "fm-teardown.sh backend=t3code: a nested T3 secondmate's home is reaped before it is removed"
 }
 
 # The Claude PR-tool clause is scoped to servers older than the first build
