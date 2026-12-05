@@ -1010,7 +1010,7 @@ if [ -n "$ACK_THROUGH" ]; then
     printf 'wake drain: acknowledged wakes through %s (%s row(s) consumed), but a newer recovery episode is pending; re-run bin/fm-wake-drain.sh and use the new WAKE_ACK_REQUIRED command\n' \
       "$ACK_THROUGH" "$ACK_REMOVED" >&2
   elif [ "$ACK_REMOVED" -eq 0 ]; then
-    printf 'wake drain: nothing was acknowledged through %s (no queued row of yours at or below it was left to consume); re-run bin/fm-wake-drain.sh and use the WAKE_ACK_REQUIRED command it prints, if any\n' \
+    printf 'wake drain: recovery episode retired through %s; no queued row of yours at or below it needed consuming\n' \
       "$ACK_THROUGH" >&2
   fi
   exit 0
