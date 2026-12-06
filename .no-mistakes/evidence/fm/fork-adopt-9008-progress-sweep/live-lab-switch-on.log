@@ -1,0 +1,26 @@
+== tmux panes on private lab server: %0 
+== fm-progress-sweep.sh --all (real tasks-axi, real tmux, lab home)
+progressing	fresh	grace
+progressing	heldrow	hold-captain
+orphan	norecord	no-task-record
+orphan	deadwkr	worker-dead
+orphan	nextup	queued-ready
+exit=0
+== fm-progress-sweep.sh (orphans only)
+orphan	norecord	no-task-record
+orphan	deadwkr	worker-dead
+orphan	nextup	queued-ready
+exit=0
+== bad usage
+usage: fm-progress-sweep.sh [--all]
+exit=2
+
+== fresh lab: fm-watch.sh heartbeat WITH config/progress-sweep
+watcher exited rc=0 (woke)
+-- watcher stdout:
+check: progress-orphan norecord no-task-record (+2 more)
+-- progress rows in .wake-queue:
+check	progress-orphan:norecord	check: progress-orphan norecord no-task-record
+check	progress-orphan:deadwkr	check: progress-orphan deadwkr worker-dead
+check	progress-orphan:nextup	check: progress-orphan nextup queued-ready
+-- streak: 0
