@@ -277,11 +277,11 @@
 #      and the return tried once more ONLY when the lock is provably stale per
 #      task_lock_is_provably_stale, which runs bin/fm-lock-lib.sh's
 #      fm_lock_is_provably_stale with the holder check narrowed to this task's own
-#      candidate processes, passing the worktree dir as the companion directory and
+#      candidate processes and this user's live git processes, passing the worktree dir as the companion directory and
 #      FM_STALE_WORKTREE_LOCK_AGE_SECS (default 30s) as the age threshold. That shared
-#      proof owns the exact lsof-holder, mtime-age, and fail-safe rules. A lock in a
-#      child lane's worktree or home is never provably stale here: this task's
-#      processes cannot account for it.
+#      proof owns the exact lsof-holder, mtime-age, and fail-safe rules. A child
+#      lane's worktree or home gets the same proof: its holder would be a live git
+#      process too.
 #   4. If retries exhaust and the lock is not provably stale, teardown fails as loudly
 #      as a normal return failure and notes that the lock persisted across the retry
 #      window. A missing `lsof`, or a lock that fails any stale check, is treated as
@@ -329,7 +329,7 @@
 #     hours with no live task meta to attribute them to once teardown had
 #     already removed it). reap_task_worktree_processes inspects the task's
 #     own processes - its tmux pane tree and process group (snapshotted before
-#     the pane closes) and any process whose command line names the worktree
+#     the pane closes; a failed snapshot refuses with the pane still open) and any process whose command line names the worktree
 #     or tasktmp root - and reads the cwd of just those pids with a bounded
 #     non-blocking `lsof -a -d cwd -p` (see pids_with_cwd_under). It never runs
 #     a whole-system lsof: that reads every process's cwd, so one process on an
@@ -2627,7 +2627,7 @@ task_snapshot_pane_tree() {  # prints the pane's processes and their tree/group,
 task_candidate_pids_from_table() {
   local leader=$1 dir=$2 extra=${3:-} canon='' table
   [ -z "$dir" ] || canon=$(cd "$dir" 2>/dev/null && pwd -P) || canon=''
-  table=$(fm_run_timed 5 ps -U "$(id -un)" -o pid=,ppid=,pgid=,command= 2>/dev/null </dev/null) || return 1
+  table=$(fm_run_timed 5 ps -ww -U "$(id -un)" -o pid=,ppid=,pgid=,command= 2>/dev/null </dev/null) || return 1
   [ -n "$table" ] || return 1
   printf '%s\n' "$table" | awk -v leaders="$(printf '%s' "$leader" | tr '\n' ',')" -v dir="$dir" -v canon="$canon" -v self="$$" -v extra="$(printf '%s' "$extra" | tr '\n' ',')" -v base="$(printf '%s' "${TASK_BASELINE_PIDS:-}" | tr '\n' ',')" -v hgrps="$(printf '%s' "${TASK_HOLDER_PGIDS:-}" | tr '\n' ',')" '
     BEGIN {
@@ -2660,18 +2660,12 @@ task_candidate_pids_from_table() {
 }
 
 # task_lock_is_provably_stale <lock> <dir> <min_age_secs>: fm_lock_is_provably_stale
-# with the holder check narrowed to this task's candidate processes, so no
-# whole-system lsof ever runs. An unreadable process table is not proven stale,
-# and neither is a lock outside this task's own worktree or home (a child lane's
-# copy): this task's processes cannot prove who holds it.
+# with the holder check narrowed to this task's candidate processes plus this
+# user's live git processes, so no whole-system lsof ever runs. It serves this
+# task's own copy and a child lane's alike. An unreadable process table is not
+# proven stale.
 task_lock_is_provably_stale() {
-  local lock=$1 dir=$2 min_age=$3 candidates canon
-  canon=$(canonical_existing_dir "$dir") || canon=
-  if [ -z "$canon" ] || { [ "$canon" != "$(canonical_existing_dir "${WT:-}" || true)" ] \
-       && [ "$canon" != "$(canonical_existing_dir "${HOME_PATH:-}" || true)" ]; }; then
-    fm_lock_log "cannot prove git lock $lock in $dir has no live holder: $dir is not $ID's own worktree, so $ID's processes cannot account for it; leaving it in place"
-    return 1
-  fi
+  local lock=$1 dir=$2 min_age=$3 candidates
   if ! candidates=$(task_candidate_pids_from_table "$(task_pane_leader_pids)" "$dir" "${TASK_SNAPSHOT_PIDS:-}"); then
     fm_lock_log "cannot enumerate this task's processes to check git lock $lock; leaving it in place"
     return 1
@@ -4196,7 +4190,11 @@ fi
 # only this record still ties them to the task (see pids_with_cwd_under).
 task_backend_names_pane_leader "${BACKEND:-}" \
   || echo "teardown: backend ${BACKEND:-<none>} cannot name $ID's pane leader; only command-line and recorded roots are checked for live processes" >&2
-TASK_SNAPSHOT_PIDS=$(task_snapshot_pane_tree 2>/dev/null) || TASK_SNAPSHOT_PIDS=
+# An unreadable snapshot is not proven safe: refuse before the pane closes.
+if ! TASK_SNAPSHOT_PIDS=$(task_snapshot_pane_tree 2>/dev/null); then
+  echo "REFUSED: cannot snapshot $ID's pane processes before closing its pane (process table unreadable or timed out); leaving the pane and work in place" >&2
+  exit 1
+fi
 
 # A Herdr pane's top-level shell lives in its leased copy, so the reap and the
 # Treehouse return below would end it and Herdr would remove the pane outside

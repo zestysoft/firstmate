@@ -2186,11 +2186,24 @@ case "${1:-}" in
 esac
 exit 0
 SH
+  # The lock proof reads this user's git processes from ps; one live git process
+  # (pid 5151) whose open files cannot be read leaves the old lock unproven.
+  # Every other ps and lsof call keeps the real or empty answer.
+  cat > "$fakebin/ps" <<SH
+#!/usr/bin/env bash
+case " \$* " in
+  *" -o pid=,comm= "*) printf '%s\\n' "1111 -bash" "5151 /usr/bin/git"; exit 0 ;;
+esac
+exec "$(command -v ps)" "\$@"
+SH
   cat > "$fakebin/lsof" <<'SH'
 #!/usr/bin/env bash
+case " $* " in
+  *5151*) echo "lsof: simulated failure reading pid 5151" >&2; exit 2 ;;
+esac
 exit 0
 SH
-  chmod +x "$fakebin/treehouse" "$fakebin/lsof"
+  chmod +x "$fakebin/treehouse" "$fakebin/lsof" "$fakebin/ps"
   lock=$(git -C "$childwt" rev-parse --git-path index.lock)
   mkdir -p "$(dirname "$lock")"
   : > "$lock"

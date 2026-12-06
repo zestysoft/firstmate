@@ -602,40 +602,51 @@ git_index_lock_path() {
   esac
 }
 
-# fakebin/lsof stub: no process ever holds anything open (lsof's not-found exit
-# code), so a lock's staleness is decided by age alone. The cwd scan is a
-# separate successful empty query.
-add_lsof_no_holder() {
-  local case_dir=$1
-  cat > "$case_dir/fakebin/lsof" <<'SH'
+# write_lsof_stub starts every lsof stub with a prelude modelling lsof's documented
+# contract (lsof(8): "-b ... cannot locate named files") as real lsof 4.91 shows
+# it on macOS: a named-file lookup under -b fails with a status error and exit 1,
+# even while the file is held open, so a check that names the lock under -b can
+# never prove anything.
+write_lsof_stub() {  # <case-dir> <body>
+  {
+    cat <<'SH'
 #!/usr/bin/env bash
-case " $* " in
-  *" -d cwd "*) exit 0 ;;
-esac
-exit 1
+skip=; has_b=; has_name=
+for a in "$@"; do
+  if [ -n "$skip" ]; then skip=; continue; fi
+  case "$a" in -p|-d) skip=1 ;; -b) has_b=1 ;; --|-*) ;; *) has_name=1 ;; esac
+done
+if [ -n "$has_b" ] && [ -n "$has_name" ]; then
+  echo "lsof: status error on ${!#}: Resource temporarily unavailable" >&2
+  exit 1
+fi
 SH
-  chmod +x "$case_dir/fakebin/lsof"
+    printf '%s\n' "$2"
+  } > "$1/fakebin/lsof"
+  chmod +x "$1/fakebin/lsof"
 }
 
-# fakebin/lsof stub: a live process holds every queried path open, so a lock is
+# fakebin/lsof stub: the inspected process holds nothing in the task's tree open
+# (its only open file is its cwd, elsewhere), so a lock's staleness is decided by
+# age alone.
+add_lsof_no_holder() {
+  write_lsof_stub "$1" 'printf "p4242\nfcwd\nn/elsewhere\n"'
+}
+
+# fakebin/lsof stub: the inspected process holds the task worktree open on an
+# fd (not as its cwd, so the leaked-process scan never targets it), so a lock is
 # never judged stale regardless of its age.
 add_lsof_live_holder() {
-  local case_dir=$1
-  cat > "$case_dir/fakebin/lsof" <<'SH'
-#!/usr/bin/env bash
-exit 0
-SH
-  chmod +x "$case_dir/fakebin/lsof"
+  local canon
+  canon=$(cd "$1/wt" && pwd -P)
+  write_lsof_stub "$1" 'case " $* " in *" -d cwd "*) exit 0 ;; esac
+printf "p4242\nf5\nn%s\n" "'"$canon"'"'
 }
 
 add_lsof_error() {
-  local case_dir=$1
-  cat > "$case_dir/fakebin/lsof" <<'SH'
-#!/usr/bin/env bash
-echo "lsof: simulated failure for ${1:-unknown}" >&2
-exit 2
-SH
-  chmod +x "$case_dir/fakebin/lsof"
+  # shellcheck disable=SC2016 # expands when the lsof stub runs.
+  write_lsof_stub "$1" 'echo "lsof: simulated failure for ${1:-unknown}" >&2
+exit 2'
 }
 
 add_stat_error() {
@@ -2565,12 +2576,12 @@ SH
   pass "a dirty return is reported even when a later teardown step refuses"
 }
 
-# A child lane's copy is not this task's: its old index.lock cannot be proven
-# abandoned from the parent's processes, so it is never removed and the child
-# return refuses, keeping the lock and the copy.
-test_child_worktree_stale_lock_is_never_proven_from_parent_processes() {
-  local case_dir home child_wt lock rc
-  case_dir=$(make_case secondmate-child-stale-lock)
+# A secondmate whose child lane's copy holds an old index.lock: prints the case
+# dir. The child copy is not the parent's own, but its lock's holder would be a
+# live git process all the same, so the same git-process proof applies to it.
+make_secondmate_child_lock_case() {  # <case-name>
+  local case_dir home child_wt lock
+  case_dir=$(make_case "$1")
   write_meta "$case_dir" local-only secondmate
   home="$case_dir/secondmate-home"
   mkdir -p "$home/state" "$home/data" "$home/config" "$home/projects"
@@ -2586,21 +2597,56 @@ test_child_worktree_stale_lock_is_never_proven_from_parent_processes() {
     "kind=scout" \
     "mode=local-only"
   add_lock_aware_treehouse "$case_dir"
-  add_lsof_no_holder "$case_dir"
   lock=$(git_index_lock_path "$child_wt")
   : > "$lock"
   touch -t 200001010000 "$lock"
+  printf '%s\n' "$case_dir"
+}
+
+# The killed crew git process that left the child's index.lock is gone: no git
+# process holds it, so it is recovered and the child copy returns.
+test_child_worktree_orphaned_lock_is_recovered() {
+  local case_dir child_wt lock rc
+  case_dir=$(make_secondmate_child_lock_case secondmate-child-orphan-lock)
+  child_wt="$case_dir/child-scout-wt"
+  lock=$(git_index_lock_path "$child_wt")
+  add_fake_ps_user_processes "$case_dir"
+  add_lsof_no_holder "$case_dir"
 
   rc=0
   FM_TREEHOUSE_RETURN_LOCK_RETRIES=1 FM_TREEHOUSE_RETURN_LOCK_RETRY_WAIT_SECS=0 FM_STALE_WORKTREE_LOCK_AGE_SECS=1 \
     run_teardown "$case_dir" --force > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
 
-  expect_code 2 "$rc" "secondmate-child-stale-lock: the child return should refuse as a lock refusal: $(cat "$case_dir/stderr")"
-  [ -e "$lock" ] || fail "secondmate-child-stale-lock: the child's lock was removed on the parent's process proof"
-  [ -d "$child_wt" ] || fail "secondmate-child-stale-lock: the child copy was removed"
-  assert_grep "$child_wt is not task-x1's own worktree" "$case_dir/stderr" \
-    "secondmate-child-stale-lock: the refusal did not name the child directory"
-  pass "a child worktree's stale lock is kept and its return refused, never proven from the parent's processes"
+  expect_code 0 "$rc" "secondmate-child-orphan-lock: teardown should recover the child's orphaned lock: $(cat "$case_dir/stderr")"
+  assert_grep "removed provably-stale git lock $lock" "$case_dir/stderr" \
+    "secondmate-child-orphan-lock: the child's orphaned lock was not cleared"
+  [ ! -e "$lock" ] || fail "secondmate-child-orphan-lock: the child's orphaned lock was kept"
+  pass "a child worktree's orphaned index.lock with no live git holder is recovered"
+}
+
+# A live git process (pid 5151) holds the child's old index.lock open: the lock
+# is kept, the child return refuses as a lock refusal, and the copy stays.
+test_child_worktree_lock_held_by_git_process_is_kept() {
+  local case_dir child_wt lock canon_lock rc
+  case_dir=$(make_secondmate_child_lock_case secondmate-child-held-lock)
+  child_wt="$case_dir/child-scout-wt"
+  lock=$(git_index_lock_path "$child_wt")
+  canon_lock="$(cd "$(dirname "$lock")" && pwd -P)/$(basename "$lock")"
+  add_fake_ps_user_processes "$case_dir" "/usr/bin/git"
+  write_lsof_stub "$case_dir" 'case " $* " in *" -d cwd "*) exit 0 ;; esac
+case " $* " in *" -p "*5151*) printf "p5151\nf4\nn%s\n" "'"$canon_lock"'"; exit 0 ;; esac
+exit 1'
+
+  rc=0
+  FM_TREEHOUSE_RETURN_LOCK_RETRIES=1 FM_TREEHOUSE_RETURN_LOCK_RETRY_WAIT_SECS=0 FM_STALE_WORKTREE_LOCK_AGE_SECS=1 \
+    run_teardown "$case_dir" --force > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+
+  expect_code 2 "$rc" "secondmate-child-held-lock: the child return should refuse as a lock refusal: $(cat "$case_dir/stderr")"
+  [ -e "$lock" ] || fail "secondmate-child-held-lock: a lock a live git process held was removed"
+  [ -d "$child_wt" ] || fail "secondmate-child-held-lock: the child copy was removed"
+  assert_grep "not provably stale" "$case_dir/stderr" \
+    "secondmate-child-held-lock: the refusal did not explain keeping the lock"
+  pass "a child worktree's index.lock held by a live git process is kept and its return refused"
 }
 
 test_forced_secondmate_child_scout_nested_clone_returns_clean() {
@@ -3478,6 +3524,124 @@ test_stale_index_lock_cleared_and_teardown_succeeds() {
   pass "provably-stale worktree index.lock (old, no live holder) is cleared and teardown succeeds"
 }
 
+# fakebin/ps stub for the lock proof's own read of this user's processes
+# (`ps -ww -U <user> -o pid=,comm=`): a login shell plus, optionally, one git
+# process "5151 <executable path>". Every other ps call goes to the real ps, so the
+# task's own candidate table is still read for real.
+add_fake_ps_user_processes() {  # <case-dir> [git-executable]
+  local git_line=''
+  [ -z "${2:-}" ] || git_line="5151 $2"
+  cat > "$1/fakebin/ps" <<SH
+#!/usr/bin/env bash
+case " \$* " in
+  *" -o pid=,comm= "*) printf '%s\\n' "1111 -bash" ${git_line:+"'$git_line'"}; exit 0 ;;
+esac
+exec "$REAL_PS_FOR_TEST" "\$@"
+SH
+  chmod +x "$1/fakebin/ps"
+}
+
+make_stale_index_lock_case() {  # <case-name>; prints the case dir
+  local case_dir lock
+  case_dir=$(make_case "$1")
+  write_meta "$case_dir" no-mistakes ship
+  wt_commit "$case_dir" "shippable work"
+  git -C "$case_dir/wt" push -q origin fm/task-x1
+  git -C "$case_dir/project" fetch -q origin
+  add_lock_aware_treehouse "$case_dir"
+  lock=$(git_index_lock_path "$case_dir/wt")
+  mkdir -p "$(dirname "$lock")"
+  : > "$lock"
+  touch -t 200001010000 "$lock"
+  printf '%s\n' "$case_dir"
+}
+
+# After the pane closes and the crew is reaped, the task has no candidate process
+# left. A git lock's holder is a git process, so with no live git process an old
+# index.lock is provably orphaned and is recovered - without any lsof at all:
+# every lsof here hangs, and teardown still completes promptly.
+test_stale_index_lock_without_candidates_is_recovered() {
+  local case_dir rc lock start
+  case_dir=$(make_stale_index_lock_case stale-lock-no-candidates)
+  lock=$(git_index_lock_path "$case_dir/wt")
+  add_fake_ps_user_processes "$case_dir"
+  add_lsof_hangs_unless_narrowed "$case_dir"
+
+  start=$SECONDS
+  set +e
+  FM_FAKE_LSOF_ALWAYS_HANG=1 FM_LSOF_TIMEOUT_SECS=2 \
+  FM_STALE_WORKTREE_LOCK_RETRY_WAIT_SECS=0 FM_STALE_WORKTREE_LOCK_AGE_SECS=1 \
+    run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+
+  [ $((SECONDS - start)) -lt 30 ] || fail "stale-lock-no-candidates: teardown was not prompt"
+  expect_code 0 "$rc" "stale-lock-no-candidates: teardown should recover the orphaned lock: $(cat "$case_dir/stderr")"
+  assert_grep "removed provably-stale git lock $lock" "$case_dir/stderr" \
+    "stale-lock-no-candidates: teardown did not clear the orphaned lock"
+  assert_absent "$lock" "stale-lock-no-candidates: orphaned lock file was kept"
+  pass "an orphaned index.lock with no task process and no live git process is recovered without lsof"
+}
+
+# A git process outside the task tree (an operator's GitHub Desktop commit; its
+# bundled git lives under an app path with a space, which macOS ps reports whole
+# in the comm column) holds the old index.lock open: it is a candidate because
+# it is a git process, its open files show the lock, and the lock and work stay.
+test_unrelated_git_process_holding_index_lock_keeps_it() {
+  local case_dir rc lock canon_lock
+  case_dir=$(make_stale_index_lock_case stale-lock-git-holder)
+  lock=$(git_index_lock_path "$case_dir/wt")
+  canon_lock="$(cd "$(dirname "$lock")" && pwd -P)/$(basename "$lock")"
+  add_fake_ps_user_processes "$case_dir" "/Applications/GitHub Desktop.app/Contents/Resources/app/git/bin/git"
+  write_lsof_stub "$case_dir" 'case " $* " in *" -d cwd "*) exit 0 ;; esac
+case " $* " in *" -p "*5151*) printf "p5151\nf4\nn%s\n" "'"$canon_lock"'"; exit 0 ;; esac
+exit 1'
+
+  set +e
+  FM_STALE_WORKTREE_LOCK_RETRY_WAIT_SECS=0 FM_STALE_WORKTREE_LOCK_AGE_SECS=1 \
+    run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+
+  [ "$rc" -ne 0 ] || fail "stale-lock-git-holder: teardown succeeded while a git process held the lock"
+  assert_grep "not provably stale" "$case_dir/stderr" \
+    "stale-lock-git-holder: teardown did not explain keeping the lock"
+  assert_not_contains "$(cat "$case_dir/stderr")" "removed provably-stale git lock" \
+    "stale-lock-git-holder: teardown removed a lock a live git process held"
+  [ -e "$lock" ] || fail "stale-lock-git-holder: held lock file was removed"
+  [ -d "$case_dir/wt" ] || fail "stale-lock-git-holder: worktree was removed"
+  [ -f "$case_dir/state/task-x1.meta" ] || fail "stale-lock-git-holder: task metadata was removed"
+  pass "an old index.lock held open by a live git process outside the task is kept and teardown refuses"
+}
+
+# A live git process whose open files cannot be read in time (a stalled network
+# volume) is not proven to be no holder: the lock and work stay, promptly.
+test_git_process_read_timeout_keeps_index_lock() {
+  local case_dir rc lock start
+  case_dir=$(make_stale_index_lock_case stale-lock-git-timeout)
+  lock=$(git_index_lock_path "$case_dir/wt")
+  add_fake_ps_user_processes "$case_dir" "/opt/homebrew/bin/git"
+  add_lsof_hangs_unless_narrowed "$case_dir"
+
+  start=$SECONDS
+  set +e
+  FM_FAKE_LSOF_ALWAYS_HANG=1 FM_LSOF_TIMEOUT_SECS=1 \
+  FM_STALE_WORKTREE_LOCK_RETRY_WAIT_SECS=0 FM_STALE_WORKTREE_LOCK_AGE_SECS=1 \
+    run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  rc=$?
+  set -e
+
+  [ $((SECONDS - start)) -lt 30 ] || fail "stale-lock-git-timeout: the git process read was not bounded"
+  [ "$rc" -ne 0 ] || fail "stale-lock-git-timeout: teardown succeeded after the holder read timed out"
+  assert_grep "lsof check failed for git lock $lock" "$case_dir/stderr" \
+    "stale-lock-git-timeout: teardown did not report the timed-out holder read"
+  assert_not_contains "$(cat "$case_dir/stderr")" "removed provably-stale git lock" \
+    "stale-lock-git-timeout: teardown removed a lock it could not check"
+  [ -e "$lock" ] || fail "stale-lock-git-timeout: lock file was removed"
+  [ -d "$case_dir/wt" ] || fail "stale-lock-git-timeout: worktree was removed"
+  pass "a timed-out read of a live git process keeps the index.lock and the work in place"
+}
+
 test_live_index_lock_is_never_removed_and_teardown_refuses() {
   local case_dir rc lock
   case_dir=$(make_case live-index-lock)
@@ -3556,21 +3720,14 @@ add_fake_ps_candidate() {  # <case-dir> [unreadable]
 }
 
 # fakebin/lsof stub modelling an unresponsive network volume: any scan that is
-# not narrowed to explicit pids (-p) hangs in the "kernel"; a narrowed cwd read
-# answers with a process whose cwd is elsewhere, and a narrowed file lookup
-# finds no holder.
+# not narrowed to explicit pids (-p) hangs in the "kernel"; a narrowed read
+# answers with a process whose only open file is its cwd, elsewhere.
 add_lsof_hangs_unless_narrowed() {  # <case-dir>
-  cat > "$1/fakebin/lsof" <<'SH'
-#!/usr/bin/env bash
-[ "${FM_FAKE_LSOF_ALWAYS_HANG:-}" = 1 ] || case " $* " in
-  *" -p "*)
-    case " $* " in *" -d cwd "*) printf "p4242\nfcwd\nn/elsewhere\n"; exit 0 ;; esac
-    exit 1
-    ;;
+  # shellcheck disable=SC2016 # expands when the lsof stub runs.
+  write_lsof_stub "$1" '[ "${FM_FAKE_LSOF_ALWAYS_HANG:-}" = 1 ] || case " $* " in
+  *" -p "*) printf "p4242\nfcwd\nn/elsewhere\n"; exit 0 ;;
 esac
-sleep 60
-SH
-  chmod +x "$1/fakebin/lsof"
+sleep 60'
 }
 
 # A hung lsof (an unresponsive network volume stalls it in the kernel) must not
@@ -3621,6 +3778,78 @@ test_hung_candidate_cwd_read_keeps_work_in_place() {
     "hung-candidate: teardown did not refuse"
   [ -d "$case_dir/wt" ] || fail "hung-candidate: worktree was removed"
   pass "a timed-out read of a task process's cwd refuses teardown and keeps the work"
+}
+
+# The pre-close snapshot is the only record tying the pane's strays to the task
+# once the pane closes. A process-table read that times out at snapshot time is
+# not proven safe: teardown refuses before closing the pane and keeps the work.
+test_snapshot_ps_timeout_refuses_before_pane_close() {
+  local case_dir rc start
+  case_dir=$(make_case snapshot-ps-timeout)
+  write_meta "$case_dir" no-mistakes ship
+  land_shippable_commit "$case_dir"
+  cat > "$case_dir/fakebin/tmux" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = display-message ] && [ "\${*: -1}" = '#{pane_pid}' ]; then
+  printf '7777\n'; exit 0
+fi
+printf '%s\n' "\$*" >> '$case_dir/tmux.log'
+exit 0
+EOF
+  cat > "$case_dir/fakebin/ps" <<SH
+#!/usr/bin/env bash
+case " \$* " in *" pid=,ppid=,pgid=,command= "*) exec sleep 60 ;; esac
+exec "$REAL_PS_FOR_TEST" "\$@"
+SH
+  chmod +x "$case_dir/fakebin/tmux" "$case_dir/fakebin/ps"
+
+  start=$SECONDS
+  rc=0
+  run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+
+  [ $((SECONDS - start)) -lt 30 ] || fail "snapshot-ps-timeout: the snapshot read was not bounded"
+  expect_code 1 "$rc" "snapshot-ps-timeout: teardown should refuse when the snapshot times out"
+  assert_grep "REFUSED: cannot snapshot task-x1's pane processes" "$case_dir/stderr" \
+    "snapshot-ps-timeout: teardown did not name the snapshot failure"
+  if [ -f "$case_dir/tmux.log" ] && grep -q kill "$case_dir/tmux.log"; then
+    fail "snapshot-ps-timeout: the pane was closed after the snapshot failed: $(cat "$case_dir/tmux.log")"
+  fi
+  assert_present "$case_dir/wt" "snapshot-ps-timeout: worktree was removed"
+  assert_present "$case_dir/state/task-x1.meta" "snapshot-ps-timeout: task metadata was removed"
+  pass "a timed-out pre-close snapshot refuses teardown before the pane closes and keeps the work"
+}
+
+# A narrow caller COLUMNS must not cut the worktree path off a candidate's
+# command line. The ps stub models procps: without -ww it truncates each line to
+# COLUMNS. The process named only by that path must still have its cwd checked.
+test_narrow_columns_still_finds_command_line_candidate() {
+  local case_dir rc
+  case_dir=$(make_case narrow-columns-candidate)
+  write_meta "$case_dir" no-mistakes ship
+  land_shippable_commit "$case_dir"
+  cat > "$case_dir/fakebin/ps" <<SH
+#!/usr/bin/env bash
+case " \$* " in
+  *" pid=,ppid=,pgid=,command= "*)
+    line="4242 1 4242 /usr/bin/some-tool --watch --verbose $case_dir/wt"
+    case " \$* " in *" -ww "*) ;; *) [ -z "\${COLUMNS:-}" ] || line=\${line:0:\$COLUMNS} ;; esac
+    printf '%s\n' "\$line"; exit 0 ;;
+esac
+exec "$REAL_PS_FOR_TEST" "\$@"
+SH
+  chmod +x "$case_dir/fakebin/ps"
+  # shellcheck disable=SC2016 # expands when the lsof stub runs.
+  write_lsof_stub "$case_dir" 'printf "%s\n" "$*" >> "'"$case_dir"'/lsof.log"
+case " $* " in *" -p "*) printf "p4242\nfcwd\nn/elsewhere\n"; exit 0 ;; esac
+exit 1'
+
+  rc=0
+  COLUMNS=40 run_teardown "$case_dir" > "$case_dir/stdout" 2> "$case_dir/stderr" || rc=$?
+
+  expect_code 0 "$rc" "narrow-columns-candidate: teardown should succeed: $(cat "$case_dir/stderr")"
+  assert_grep "-p 4242" "$case_dir/lsof.log" \
+    "narrow-columns-candidate: the process named by the worktree path was never checked"
+  pass "a narrow COLUMNS does not hide a process whose command line names the worktree"
 }
 
 # With the process table unreadable there is no way to enumerate the task's
@@ -6580,10 +6809,10 @@ if [ "${1:-}" = -p ] && [ "${2:-}" = "${FM_FAKE_PERSISTENT_PID:-}" ] \
   exit 0
 fi
 # The candidate listing: the fake pid is the only process naming the worktree.
-if [ "${1:-}" = -U ]; then
+case " $* " in *" -U "*)
   echo "${FM_FAKE_PERSISTENT_PID:-} 1 ${FM_FAKE_PERSISTENT_PID:-} leaked:${FM_FAKE_PERSISTENT_WT:-}"
-  exit 0
-fi
+  exit 0 ;;
+esac
 exec "$REAL_PS_FOR_TEST" "$@"
 SH
   chmod +x "$case_dir/fakebin/lsof" "$case_dir/fakebin/ps"
@@ -7599,7 +7828,8 @@ test_ship_nested_clone_is_refused_and_bytes_stay
 test_dirty_return_warns_which_slot_was_lost
 test_dirty_return_warns_even_when_a_later_step_refuses
 test_forced_secondmate_child_scout_nested_clone_returns_clean
-test_child_worktree_stale_lock_is_never_proven_from_parent_processes
+test_child_worktree_orphaned_lock_is_recovered
+test_child_worktree_lock_held_by_git_process_is_kept
 test_returned_pool_slot_is_destroyed_when_opted_in
 test_unmerged_pool_slot_is_kept_after_destroy_skip
 test_pool_slot_is_kept_by_default_without_opt_in
@@ -7630,8 +7860,13 @@ test_legacy_record_never_accepts_a_corrupt_spawn_gen
 test_stale_index_lock_cleared_and_teardown_succeeds
 test_live_index_lock_is_never_removed_and_teardown_refuses
 test_lsof_error_never_clears_index_lock
+test_stale_index_lock_without_candidates_is_recovered
+test_unrelated_git_process_holding_index_lock_keeps_it
+test_git_process_read_timeout_keeps_index_lock
 test_teardown_completes_while_a_network_volume_hangs_lsof
 test_hung_candidate_cwd_read_keeps_work_in_place
+test_snapshot_ps_timeout_refuses_before_pane_close
+test_narrow_columns_still_finds_command_line_candidate
 test_stale_lock_proof_never_runs_a_whole_system_lsof
 test_unrelated_orphan_is_never_a_candidate
 test_hung_lsof_is_bounded_and_keeps_work_in_place
