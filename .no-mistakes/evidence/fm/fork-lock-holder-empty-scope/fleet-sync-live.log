@@ -1,0 +1,22 @@
+== F1: orphaned 10-minute-old packed-refs.lock, no live git process in the clone
+orphan: fetch blocked by packed-refs lock (/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-fleet-live.bpbVTT/home/projects/orphan/.git/packed-refs.lock); waiting 0s and retrying (1/2) (owning process may be exiting)
+orphan: fetch blocked by packed-refs lock (/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-fleet-live.bpbVTT/home/projects/orphan/.git/packed-refs.lock); waiting 0s and retrying (2/2) (owning process may be exiting)
+orphan: removed provably-stale packed-refs lock /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-fleet-live.bpbVTT/home/projects/orphan/.git/packed-refs.lock (age >= 60s, no live holder) and retrying fetch
+orphan: fetch succeeded after stale packed-refs lock cleanup
+orphan: recovered: removed a stale packed-refs lock (no live holder)
+orphan: pruned feature
+orphan: synced 819e897..63d2562
+exit=0
+lock: removed
+clone main: C1
+
+== F2: same, but a real live git process (git hash-object --stdin) sits with cwd in the clone
+holder: 60492 git
+held: fetch blocked by packed-refs lock (/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-fleet-live.bpbVTT/home/projects/held/.git/packed-refs.lock); waiting 0s and retrying (1/2) (owning process may be exiting)
+held: fetch blocked by packed-refs lock (/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-fleet-live.bpbVTT/home/projects/held/.git/packed-refs.lock); waiting 0s and retrying (2/2) (owning process may be exiting)
+held: fetch blocked by packed-refs lock /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-fleet-live.bpbVTT/home/projects/held/.git/packed-refs.lock that persisted across 2 retries and is not provably stale (may belong to a live process); leaving it in place
+held: skipped: fetch failed: error: could not delete reference refs/remotes/origin/feature: Unable to create '/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-fleet-live.bpbVTT/home/projects/held/.git/packed-refs.lock': File exists.
+exit=0 elapsed=3s
+lock: PRESENT (kept)
+clone main: C0
+/tmp/fm-fleet-live.sh: line 37: 60488 Terminated: 15          ( cd "$T/home/projects/held" && sleep 60 | git hash-object --stdin > /dev/null )

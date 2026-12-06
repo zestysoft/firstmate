@@ -1,0 +1,15 @@
+== S1: orphaned index.lock (no holder), aged 120s, min age 60
+stale-rc=0 (expect 0 = provably stale)
+== S2: same orphan but too young (age<min 600)
+stale-rc=1 (expect 1 = keep)
+== S3: real 'git commit' (blocked in editor, cwd in worktree, NOT a task candidate pid) is alive while an aged index.lock exists
+live git pids: 15241 
+stale-rc=1 (expect 1 = live holder, keep)
+== S4: unreadable process table (ps hangs past 5s bound) keeps lock
+fm-lock: cannot read the process table to check git lock /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lock-live.ztDxAx/repo/.git/index.lock; leaving it in place
+stale-rc=1 elapsed=5s (expect 1 = keep, bounded)
+.git/index.lock
+lock still present
+== S5: every lsof call was pid-scoped (no whole-system lsof)
+lsof -b -w -a -p 15241 -Fn
+OK: all lsof calls carry -a -p <pids>

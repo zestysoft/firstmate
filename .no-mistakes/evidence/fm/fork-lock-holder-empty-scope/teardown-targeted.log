@@ -1,0 +1,10 @@
+ok - a timed-out pre-close snapshot refuses teardown before the pane closes and keeps the work
+ok - a narrow COLUMNS does not hide a process whose command line names the worktree
+ok - a stale index.lock is proven abandoned from the task's processes alone while whole-system lsof hangs
+ok - an orphaned index.lock with no task process and no live git process is recovered without lsof
+ok - an old index.lock held open by a live git process outside the task is kept and teardown refuses
+ok - a timed-out read of a live git process keeps the index.lock and the work in place
+ok - live-held worktree index.lock is never removed and teardown refuses
+ok - teardown narrows the cwd scan to candidate processes and completes while a volume hangs lsof
+ok - a child worktree's orphaned index.lock with no live git holder is recovered
+ok - a child worktree's index.lock held by a live git process is kept and its return refused

@@ -1,0 +1,4 @@
+ok - orphaned provably-stale packed-refs.lock is cleared and the clone syncs
+ok - a live packed-refs.lock is never removed and the sync fails loudly
+ok - a live process holding the clone worktree dir blocks lock removal (clone-dir liveness)
+ok - a transient packed-refs.lock that self-clears is retried without a force-remove
