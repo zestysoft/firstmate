@@ -1682,8 +1682,13 @@ test_base_branch_is_rendered_and_bounded() {
   assert_grep 'firstmate fast-forwards the local base branch `feature/hub` to it through the guarded landing path' "$brief" \
     "the local-only definition of done does not land on the base branch"
   # shellcheck disable=SC2016
-  assert_grep 'if `feature/hub` has advanced, rebase onto it' "$brief" \
+  assert_grep 'compare that starting commit with the current tip of `feature/hub`' "$brief" \
+    "the local-only definition of done does not track the base branch"
+  # shellcheck disable=SC2016
+  assert_grep 'keep your branch a clean fast-forward onto `feature/hub`' "$brief" \
     "the local-only definition of done does not keep the branch a fast-forward of the base"
+  assert_no_grep 'has advanced, rebase onto it' "$brief" \
+    "the local-only brief with a base still tells the worker to rebase as well as replay"
   # shellcheck disable=SC2016
   assert_grep 'firstmate handles the fast-forward of the local base branch `feature/hub`' "$brief" \
     "the local-only safety rule still promises a merge into local main"

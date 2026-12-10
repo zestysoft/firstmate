@@ -653,7 +653,7 @@ fm_dod_block() {  # <mode> <task-id> [branch] [<forge>] [<base>] [<consent>] [<p
   fi
   if [ -n "$base" ]; then
     printf -v base_q '%q' "$base"
-    lo_track="This task's base branch is \`$base\`, not the repository default: keep your branch a clean fast-forward onto it - if \`$base\` has advanced, rebase onto it so the eventual landing stays a fast-forward - and never rebase onto the default branch.
+    lo_track="This task's base branch is \`$base\`, not the repository default: never rebase onto the default branch.
 $(fm_dod_local_only_track "the current tip of \`$base\`" "\`$base\`")"
     lo_land="The configured merge authority approves the ready branch, then firstmate fast-forwards the local base branch \`$base\` to it through the guarded landing path; the clone's default-branch record plays no part."
     pr_base=", against the base branch \`$base\` (\`--base $base_q\`), not the repository default"
