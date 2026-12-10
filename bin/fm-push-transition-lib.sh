@@ -153,6 +153,18 @@ handle_push_transition() {  # <backend> <session> <record>
   [ -n "$pane_id" ] || { sleep 1; return; }
   window=$(fm_backend_transition_target "$backend" "$session" "$pane_id")
   task=$(window_to_task "$window" "$STATE")
+  # An endpoint no surviving task record owns belongs to retired work: its
+  # task was torn down while the bounded wait was open, or the backend
+  # streamed an edge for a pane outside the subscribed set. There is no
+  # worker to recover, so the edge is only logged and never raises a stall.
+  # Opt-in: only a home with config/orphan-terminal-alarms (docs/configuration.md)
+  # gets this skip; without it every edge keeps the unchanged stall path.
+  if [ -n "${CONFIG:-}" ] && [ -e "$CONFIG/orphan-terminal-alarms" ] &&
+    [ "$(fm_backend_target_of_meta "$STATE/$task.meta" 2>/dev/null)" != "$window" ]; then
+    triage_log "absorbed push $to (leftover endpoint, no task record): $window"
+    fm_backend_commit_transition "$backend" "$STATE" "$session" "$record" || exit 1
+    return
+  fi
   # Never absorbed under a declared wait (paused: or captain-held). The
   # declaration explains a quiet pane, not one the runtime sees stopped in front
   # of an approval prompt: a lane waiting on a pipeline or the captain is not
