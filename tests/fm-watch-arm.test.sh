@@ -1718,6 +1718,113 @@ test_reaper_stops_a_tracked_watcher() {
 # acknowledged must succeed as a no-op when the generation matches: the pid is
 # alive and holds the lock, so the handling is already retired, not rejected.
 # A mismatched generation, a dead pid, and a lock mismatch stay rejections.
+# Reproduction of the stuck announced:handling marker on a branch-owned close
+# (a Pi primary's supervision branch, which has no host settle step): the
+# successor confirms handling delivery, the branch acknowledges only the row it
+# was granted, and a row for main stays queued under the handling episode that
+# nothing will acknowledge. Without --handling-settled the successor's arm
+# check waits forever and the row never reaches main; settling hands it back
+# once, and main's acknowledgement then retires the episode without a repeat.
+test_branch_leftover_rows_are_handed_back_once() {
+  local dir home state fakebin first successor generation watcher_pid pair resurfaces
+  dir=$(make_case branch-leftover-handed-back)
+  home="$dir/home"
+  state="$dir/state"
+  fakebin="$dir/fakebin"
+  mkdir -p "$home/data"
+  append_wake "$state" check main-owned-note 'check: main-owned note'
+  append_wake "$state" signal branch.status 'signal: branch-owned status'
+  start_rearm_arm "$home" "$state" "$fakebin" "$dir/first.out"
+  wait_for_exit "$ARM_PID" "$REARM_EXIT_POLLS" || fail "initial recovery wake did not surface"
+  first=$ARM_PID
+  start_rearm_arm "$home" "$state" "$fakebin" "$dir/successor.out" "$first"
+  successor=$ARM_PID
+  generation=$(recovery_marker_generation "$state/.watcher-down")
+  watcher_pid=$(cat "$state/.watch.lock/pid")
+  FM_HOME="$home" FM_STATE_OVERRIDE="$state" "$WATCH_ARM" --handling-delivered "$generation" \
+    --watcher-pid "$watcher_pid" || fail "could not confirm the close's delivery"
+  case "$(cat "$state/.watcher-down")" in
+    announced:handling:"$generation") ;;
+    *) fail "fixture: delivery confirmation did not open a handling episode: $(cat "$state/.watcher-down")" ;;
+  esac
+
+  # The branch is granted only the second row, handles it, and releases.
+  FM_STATE_OVERRIDE="$state" "$ROOT/bin/fm-wake-grant.sh" activate "$$" g1 >/dev/null || fail "grant activate failed"
+  FM_STATE_OVERRIDE="$state" "$ROOT/bin/fm-wake-grant.sh" publish g1 2 >/dev/null || fail "grant publish failed"
+  FM_SUPERVISION_ACTOR=branch FM_HOME="$home" FM_STATE_OVERRIDE="$state" "$DRAIN" \
+    > "$dir/branch-drain.out" 2> "$dir/branch-drain.err" || fail "branch drain failed: $(cat "$dir/branch-drain.err")"
+  pair=$(drain_ack_pair "$dir/branch-drain.err") || fail "branch drain printed no acknowledgement"
+  FM_SUPERVISION_ACTOR=branch FM_HOME="$home" FM_STATE_OVERRIDE="$state" "$DRAIN" \
+    --ack-through "${pair%%$'\t'*}" --recovery-generation "${pair##*$'\t'}" 2> "$dir/branch-ack.err" \
+    || fail "branch acknowledgement failed: $(cat "$dir/branch-ack.err")"
+  FM_STATE_OVERRIDE="$state" "$ROOT/bin/fm-wake-grant.sh" release g1 || fail "grant release failed"
+  FM_STATE_OVERRIDE="$state" "$ROOT/bin/fm-wake-grant.sh" deactivate "$$" g1 || fail "grant deactivate failed"
+  grep "$(printf '\tcheck\tmain-owned-note\t')" "$state/.wake-queue" >/dev/null \
+    || fail "the branch consumed main's row"
+  ! grep "$(printf '\tsignal\tbranch.status\t')" "$state/.wake-queue" >/dev/null \
+    || fail "the branch's acknowledged row was not consumed"
+
+  # The jam: the episode is still handling over a row nobody will acknowledge,
+  # so the live successor stays silent.
+  case "$(cat "$state/.watcher-down")" in
+    announced:handling:"$generation") ;;
+    *) fail "fixture: the branch acknowledgement changed the episode: $(cat "$state/.watcher-down")" ;;
+  esac
+  sleep 3
+  is_live_non_zombie "$successor" || fail "fixture: the successor woke without a settle"
+
+  FM_HOME="$home" FM_STATE_OVERRIDE="$state" "$WATCH_ARM" --handling-settled \
+    || fail "settling the branch's handling episode failed"
+  wait_for_exit "$successor" "$REARM_EXIT_POLLS" || fail "settled rows never reached the watcher's wake"
+  resurfaces=$(grep -c 'check: rearm-resurface' "$dir/successor.out")
+  [ "$resurfaces" -eq 1 ] || fail "expected one recovery wake for the leftover row, saw $resurfaces: $(cat "$dir/successor.out")"
+
+  # Main presents the leftover row once and its acknowledgement retires the
+  # episode; the next cycle neither repeats it nor re-announces the generation.
+  start_rearm_arm "$home" "$state" "$fakebin" "$dir/next.out" "$successor"
+  FM_HOME="$home" FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/main-drain.out" 2> "$dir/main-drain.err" \
+    || fail "main drain failed"
+  [ "$(grep -c 'main-owned-note' "$dir/main-drain.out")" -eq 1 ] || fail "main was not presented the leftover row exactly once: $(cat "$dir/main-drain.out")"
+  ack_drain_err "$state" "$dir/main-drain.err" || fail "main's acknowledgement failed"
+  [ ! -s "$state/.wake-queue" ] || fail "the acknowledged leftover row stayed queued"
+  case "$(cat "$state/.watcher-down")" in
+    acked:*) ;;
+    *) fail "main's acknowledgement did not retire the episode: $(cat "$state/.watcher-down")" ;;
+  esac
+  sleep 3
+  is_live_non_zombie "$ARM_PID" || fail "the next cycle repeated an already-delivered wake"
+  ! grep -F 'check: rearm-resurface' "$dir/next.out" >/dev/null || fail "the retired episode was announced again"
+  kill -TERM "$ARM_PID" 2>/dev/null
+  wait "$ARM_PID" 2>/dev/null || true
+  pass "watch-arm: a branch's leftover row is handed back once after --handling-settled and retires on main's ack"
+}
+
+# The settle must never re-present rows an actor still holds: main presented a
+# row and is mid-handling, so an unrelated branch settlement leaves the episode
+# alone and main's own acknowledgement stays valid.
+test_handling_settled_leaves_rows_main_is_handling() {
+  local dir home state before
+  dir=$(make_case settle-keeps-main-rows)
+  home="$dir/home"
+  state="$dir/state"
+  mkdir -p "$home/data"
+  append_wake "$state" check main-row 'check: main handling this'
+  FM_HOME="$home" FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/drain.out" 2> "$dir/drain.err" \
+    || fail "main drain failed"
+  before=$(cat "$state/.watcher-down")
+  case "$before" in
+    *:handling:*) ;;
+    *) fail "fixture: main's drain did not open a handling episode: $before" ;;
+  esac
+  FM_HOME="$home" FM_STATE_OVERRIDE="$state" "$WATCH_ARM" --handling-settled \
+    || fail "settle refused a held episode"
+  [ "$(cat "$state/.watcher-down")" = "$before" ] \
+    || fail "settle reopened rows main is still handling: $(cat "$state/.watcher-down")"
+  ack_drain_err "$state" "$dir/drain.err" || fail "main's acknowledgement was rejected after the settle"
+  [ ! -s "$state/.wake-queue" ] || fail "main's row was not consumed"
+  pass "watch-arm: settling leaves a handling episode over rows main presented"
+}
+
 test_handling_delivered_accepts_already_acked_generation() {
   local dir home state pid identity generation status dead
   dir=$(make_case handling-delivered-acked)
@@ -1991,6 +2098,8 @@ test_handling_window_close_keeps_the_acknowledgement_valid
 test_moved_generation_acknowledgement_is_self_healing
 test_downtime_marker_does_not_follow_symlink
 test_stop_ends_the_home_watcher_and_publishes_downtime
+test_branch_leftover_rows_are_handed_back_once
+test_handling_settled_leaves_rows_main_is_handling
 test_handling_delivered_accepts_already_acked_generation
 test_handling_delivered_rejects_a_superseded_generation
 test_take_over_attaches_to_a_cycle_the_named_arm_does_not_own

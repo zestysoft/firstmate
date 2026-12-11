@@ -607,8 +607,21 @@ case "${1:-}" in
     case "$handling_watcher_pid" in ''|*[!0-9]*) echo "watcher: invalid successor watcher pid" >&2; exit 2 ;; esac
     [ "$#" -eq 4 ] || { echo "watcher: unexpected handling delivery arguments" >&2; exit 2; }
     ;;
-  *) echo "usage: $(basename "$0") [--restart | --stop | --take-over ARM_PID | --handling-delivered GENERATION --watcher-pid PID]" >&2; exit 2 ;;
+  --handling-settled)
+    mode=handling-settled
+    [ "$#" -eq 1 ] || { echo "watcher: unexpected handling settle arguments" >&2; exit 2; }
+    ;;
+  *) echo "usage: $(basename "$0") [--restart | --stop | --take-over ARM_PID | --handling-delivered GENERATION --watcher-pid PID | --handling-settled]" >&2; exit 2 ;;
 esac
+
+# A handled turn that left rows no actor holds (docs/watcher-continuity.md
+# "What an acknowledgement retires") settles its episode here, so the watcher
+# re-presents them. The Pi extension runs this after a branch settlement; the
+# supervision host settles in-process.
+if [ "$mode" = handling-settled ]; then
+  fm_recovery_marker_handling_settled "$STATE/.watcher-down"
+  exit $?
+fi
 
 if [ "$mode" = handling-delivered ]; then
   fm_pid_alive "$handling_watcher_pid" \

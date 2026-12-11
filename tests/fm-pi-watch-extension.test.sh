@@ -966,6 +966,10 @@ if [ "${1:-}" = --handling-delivered ]; then
   printf 'confirmed generation=%s watcher=%s\n' "$2" "$4" >> "${FM_ARM_LOG:?}"
   exit 0
 fi
+if [ "${1:-}" = --handling-settled ]; then
+  printf 'settled\n' >> "${FM_ARM_LOG:?}"
+  exit 0
+fi
 printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
 count=$(grep -c '^arm=' "$FM_ARM_LOG")
 if [ "$count" -eq 1 ]; then
@@ -1022,7 +1026,9 @@ async function runScenario(withAcceptor) {
   mod.default(pi);
   await tool.execute("tool-call-branch-offer", {}, undefined, undefined, {});
   for (const end = performance.now() + Number(process.env.FM_PI_TEST_WAIT_MS); performance.now() < end;) {
-    const settled = withAcceptor ? offers.length > 0 : mainPrompt !== "";
+    const settled = withAcceptor
+      ? offers.length > 0 && readFileSync(process.env.FM_ARM_LOG, "utf8").includes("settled")
+      : mainPrompt !== "";
     if (settled) break;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
@@ -1045,8 +1051,16 @@ if (accepted.mainPrompt !== "") throw new Error(`accepted offer still reached ma
 if (!accepted.rows.some((row) => row.startsWith("confirmed generation=fixture-generation"))) {
   throw new Error(`handling delivery was not confirmed before the branch handoff: ${accepted.rows.join(" | ")}`);
 }
+// A branch-owned close must settle its handling episode so rows the branch
+// left for main are handed back to the watcher, after the delivery confirmation.
+const confirmedAt = accepted.rows.findIndex((row) => row.startsWith("confirmed generation="));
+const settledAt = accepted.rows.indexOf("settled");
+if (settledAt < 0 || settledAt < confirmedAt) {
+  throw new Error(`the branch settlement did not settle the handling episode after confirmation: ${accepted.rows.join(" | ")}`);
+}
 const declined = await runScenario(false);
 if (declined.offers.length !== 0) throw new Error("no-acceptor scenario recorded an offer");
+if (declined.rows.includes("settled")) throw new Error("a wake that reached main settled a branch episode");
 if (!declined.mainPrompt.includes("FIRSTMATE WATCHER WAKE")) {
   throw new Error(`unaccepted offer did not fall back to main: ${declined.mainPrompt}`);
 }

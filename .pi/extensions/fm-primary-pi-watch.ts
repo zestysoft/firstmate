@@ -785,6 +785,31 @@ export default function (pi: ExtensionAPI) {
     return confirmHandlingDelivery(recovery);
   }
 
+  // The branch handled its own rows and a close it owned never reaches main,
+  // so rows it left queued for main (main-owned or released unconsumed) sit
+  // under the handling episode this close's confirmation opened. Nobody would
+  // acknowledge them and the watcher's arm check waits on a handling episode,
+  // so hand them back: the watcher re-presents them once (bin/fm-watch-arm.sh
+  // --handling-settled owns the rule, including leaving rows an actor holds).
+  function settleHandlingAfterBranch(): { ok: boolean; detail: string } {
+    try {
+      const result = spawnSync("bash", [armScript, "--handling-settled"], {
+        cwd: fmRoot,
+        encoding: "utf8",
+        env: { ...process.env, FM_HOME: fmHome, FM_STATE_OVERRIDE: state, FM_ROOT_OVERRIDE: fmRoot },
+      });
+      if (result.status === 0) return { ok: true, detail: "" };
+      const stderr = (result.stderr || "").trim();
+      return {
+        ok: false,
+        detail: `watcher: FAILED - the branch's handling episode could not be settled (status=${result.status ?? "none"})${stderr ? `\n${stderr}` : ""}`,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { ok: false, detail: `watcher: FAILED - the branch's handling episode could not be settled\n${message}` };
+    }
+  }
+
   function wakeSubjectsOwnerless(message: string): boolean {
     try {
       const result = spawnSync("bash", [ownerlessScript, message], {
@@ -842,10 +867,17 @@ export default function (pi: ExtensionAPI) {
     if (!repairFailed) {
       const branchDelivery = offerWakeToBranch(message);
       if (branchDelivery) {
+        let branchHandled = false;
         try {
           await branchDelivery;
-          return true;
+          branchHandled = true;
         } catch {}
+        if (branchHandled) {
+          const settled = settleHandlingAfterBranch();
+          appendExtensionLog(`settle result=${settled.ok ? "settled" : "failed"}`);
+          if (settled.ok) return true;
+          return await sendWake(owner, `${message}\n\n${settled.detail}`, pending);
+        }
       }
     }
     return await sendWake(owner, message, pending);
