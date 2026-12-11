@@ -1,0 +1,7 @@
+ok - a proven Codex local-only done reads done and latches its head
+ok - a re-applied ready report re-latches the head, and one that drops a main row keeps the first head
+ok - a Codex done claim over a window that is not there records no head
+ok - without config/done-head-latch a Codex done stays unknown and latches nothing
+ok - an unproven Codex done stays unknown and names the refusal
+ok - a Codex worker that resumed after done: stays unknown and latches nothing
+SELECTED_DONE
