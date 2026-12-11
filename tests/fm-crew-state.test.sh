@@ -331,7 +331,7 @@ make_no_timeout_toolbin() {  # <dir> -> echoes toolbin path
 # Run the helper for one case dir. FM_FAKE_* env (run output, busy flag) are read
 # from the caller's environment by the fakes above.
 run_crew_state() {  # <case-dir> <id>
-  PATH="$1/fakebin:$PATH" FM_STATE_OVERRIDE="$1/state" "$CREW_STATE" "$2"
+  PATH="$1/fakebin:$PATH" FM_STATE_OVERRIDE="$1/state" FM_CONFIG_OVERRIDE="$1/config" "$CREW_STATE" "$2"
 }
 
 new_case() {  # <name> -> echoes case dir with an empty state/
@@ -2692,6 +2692,8 @@ test_unpushed_ship_done_is_blocked() {
 codex_local_only_case() {  # <name> <id> <harness> <status-line> -> echoes case dir
   local d
   d=$(new_case "$1")
+  mkdir -p "$d/config"
+  : > "$d/config/done-head-latch"
   make_repo_on_branch "$d/wt" "fm/$2"
   git -C "$d/wt" commit -q --allow-empty -m 'finished fix'
   make_fakebin "$d" >/dev/null
@@ -2737,6 +2739,9 @@ test_local_only_reapplied_done_relatches_head() {
     id=reapplied$resolution
     d=$(new_case "reapplied-$resolution")
     fm_git_worktree "$d/proj" "$d/wt" "fm/$id"
+    # A Codex ready report reads done only where config/done-head-latch is set.
+    mkdir -p "$d/config"
+    : > "$d/config/done-head-latch"
     reapplied_ledger "$d/proj" base
     git -C "$d/proj" add ledger.json
     git -C "$d/proj" commit -q -m 'main keeps a ledger'
@@ -2794,6 +2799,9 @@ rewritten_record_case() {  # <name> <id> -> echoes case dir; first head latched
   local d id=$2 first out
   d=$(new_case "$1")
   fm_git_worktree "$d/proj" "$d/wt" "fm/$id"
+  # A Codex ready report reads done only where config/done-head-latch is set.
+  mkdir -p "$d/config"
+  : > "$d/config/done-head-latch"
   printf 'handoff\n' > "$d/proj/HANDOFF.md"
   git -C "$d/proj" add HANDOFF.md
   git -C "$d/proj" commit -q -m 'main keeps a handoff'
@@ -2941,6 +2949,22 @@ test_codex_done_on_gone_window_records_no_head() {
   pass "a Codex done claim over a window that is not there records no head"
 }
 
+# Switch off (the default): a proven Codex done keeps the unknown pane reading
+# and latches nothing, exactly as before the opt-in existed.
+test_codex_done_without_switch_stays_unknown() {
+  reset_fakes
+  local d out
+  d=$(codex_local_only_case codex-off codexoff codex 'done: ready in branch fm/codexoff')
+  rm -f "$d/config/done-head-latch"
+  out=$(run_crew_state "$d" codexoff)
+  assert_contains "$out" "state: unknown" "without config/done-head-latch a Codex done stays unknown"
+  assert_contains "$out" "source: pane" "without the switch the pane source is kept"
+  assert_not_contains "$out" "done claim refused" "without the switch the done claim is not judged"
+  ! grep -q '^local_done_head=' "$d/state/codexoff.meta" \
+    || fail "without the switch no head may be latched"
+  pass "without config/done-head-latch a Codex done stays unknown and latches nothing"
+}
+
 test_codex_unfinished_records_no_head() {
   reset_fakes
   local d out
@@ -2972,6 +2996,40 @@ test_codex_unproven_done_stays_unknown() {
   ! grep -q '^local_done_head=' "$d/state/codexunproven.meta" \
     || fail "an unproven Codex done must not latch a head"
   pass "an unproven Codex done stays unknown and names the refusal"
+}
+
+# A Codex pane that looks busy cannot show whether the worker resumed after its
+# done:. A dirty tree or a status line newer than the done: keeps the unknown
+# pane reading and latches nothing; the same lane with a clean tree and the
+# done: as the last line reads done and latches.
+test_codex_resumed_after_done_stays_unknown() {
+  reset_fakes
+  local d sha out
+  d=$(codex_local_only_case codex-resumed codexresumed codex 'done: ready in branch fm/codexresumed')
+  sha=$(git -C "$d/wt" rev-parse HEAD)
+  FM_FAKE_BUSY=1
+  printf 'edit in progress\n' > "$d/wt/new-file.txt"
+  out=$(run_crew_state "$d" codexresumed)
+  assert_contains "$out" "state: unknown" "a dirty Codex tree after done: must not read done"
+  assert_contains "$out" "source: pane" "a dirty Codex tree keeps the pane source"
+  assert_contains "$out" "work resumed after done" "a dirty Codex tree names the resumed work"
+  ! grep -q '^local_done_head=' "$d/state/codexresumed.meta" \
+    || fail "a dirty Codex tree must not latch a head"
+
+  rm -f "$d/wt/new-file.txt"
+  out=$(run_crew_state "$d" codexresumed)
+  assert_contains "$out" "state: done" "a clean Codex tree with done: last reads done"
+  [ "$(grep '^local_done_head=' "$d/state/codexresumed.meta")" = "local_done_head=$sha" ] \
+    || fail "a clean Codex tree must latch its head: $(cat "$d/state/codexresumed.meta")"
+
+  d=$(codex_local_only_case codex-newer codexnewer codex 'done: ready in branch fm/codexnewer')
+  printf 'picking the review notes back up\n' >> "$d/state/codexnewer.status"
+  out=$(run_crew_state "$d" codexnewer)
+  assert_contains "$out" "state: unknown" "a status line newer than done: must not read done"
+  assert_contains "$out" "work resumed after done" "a newer status line names the resumed work"
+  ! grep -q '^local_done_head=' "$d/state/codexnewer.meta" \
+    || fail "a newer status line must not latch a head"
+  pass "a Codex worker that resumed after done: stays unknown and latches nothing"
 }
 
 test_codex_unreadable_pane_still_reports_unreachable() {
@@ -7467,6 +7525,8 @@ test_codex_approval_prompt_records_no_head
 test_trust_prompt_done_line_records_no_head
 test_codex_done_on_gone_window_records_no_head
 test_codex_unproven_done_stays_unknown
+test_codex_done_without_switch_stays_unknown
+test_codex_resumed_after_done_stays_unknown
 test_codex_unreadable_pane_still_reports_unreachable
 test_other_unclassified_harnesses_keep_unknown_done
 test_merged_pr_reads_done_under_captured_meta

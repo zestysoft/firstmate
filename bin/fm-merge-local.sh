@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Perform the approved local merge for a local-only ship task: fast-forward the
-# project's default branch to local_done_head= in state/<task-id>.meta,
+# project's landing branch to local_done_head= in state/<task-id>.meta,
 # recorded when the done report was accepted by bin/fm-dod-lib.sh, whose
 # fm_dod_pin_local_done_head owns when a later report may move it. Missing or
 # malformed heads refuse. A local-only record with no local_done_head= field at
@@ -13,15 +13,24 @@
 # local_done_head= with the report's stamp only once the landing succeeds. A
 # gate refusal, an unstamped or absent done, or a later commit refuses; the
 # branch tip is never landed in place of the reported head.
-# While the default branch is still an ancestor of the recorded head, only that
+# The landing branch is the task's recorded base_branch= (bin/fm-spawn.sh writes
+# it from --base-branch) when there is one, read from the task record and never
+# from the clone's origin/HEAD record, so a task based on a named feature or
+# release branch lands on that branch without anyone re-pointing the clone's
+# default-branch record by hand; a task with no recorded base lands on the
+# default branch exactly as before. The project's main checkout must be on that
+# landing branch and clean; a checkout on any other branch, including the
+# default branch when the task recorded a base, is refused by name rather than
+# landed somewhere else.
+# While the landing branch is still an ancestor of the recorded head, only that
 # exact commit lands and the recorded ship branch must still point at it.
-# Once the default branch has moved past the point the recorded head can
+# Once the landing branch has moved past the point the recorded head can
 # fast-forward, the approval is held by content instead of by commit name: the
-# recorded head's change is three-way merged onto the current default branch
+# recorded head's change is three-way merged onto the current landing branch
 # with git merge-tree (Git 2.38 or newer), and the ship branch's current tip
-# lands when it is a linear (merge-free) fast-forward of the default branch
+# lands when it is a linear (merge-free) fast-forward of the landing branch
 # whose tree equals that merge result. A conflicting merge, a missing recorded
-# commit, a branch tree that differs, or merge commits above the default branch
+# commit, a branch tree that differs, or merge commits above the landing branch
 # refuse; a resolved conflict is new content that needs a newer readiness
 # report to re-record the head.
 # A stale branch still at the recorded head may instead replay only its own
@@ -30,9 +39,9 @@
 # This creates a linear commit on the line without moving the worker branch or
 # changing its checkout or readiness record. Its original head is verified in
 # the same ref transaction as the landing. Cleanup re-proves record containment.
-# A merge result equal to the default branch's own tree means the change is
+# A merge result equal to the landing branch's own tree means the change is
 # already there, so it refuses rather than landing the same content twice.
-# Either way, a landing that would remove any path the default branch has
+# Either way, a landing that would remove any path the landing branch has
 # refuses and names those paths. Git history cannot tell a deliberate deletion
 # from a commit whose content came from an older base and so drops files a
 # landed commit added, so the operator states it: retry with one
@@ -221,6 +230,7 @@ PROJ=$(grep '^project=' "$META" | cut -d= -f2-)
 MODE=$(grep '^mode=' "$META" | cut -d= -f2- || true)
 [ "$MODE" = local-only ] || { echo "error: task $ID is mode=$MODE, not local-only; merge PR tasks with bin/fm-pr-merge.sh <id> <PR url> after approval" >&2; exit 1; }
 
+BASE_BRANCH=$(grep '^base_branch=' "$META" | cut -d= -f2- || true)
 BRANCH=$(grep '^branch=' "$META" | cut -d= -f2- || true)
 [ -n "$BRANCH" ] || BRANCH="fm/$ID"
 if ! git check-ref-format --branch "$BRANCH" >/dev/null 2>&1; then
@@ -247,12 +257,31 @@ git -C "$PROJ" cat-file -e "$MERGE_HEAD^{commit}" 2>/dev/null || {
   exit 1
 }
 
-DEFAULT=$(fm_dod_project_default_branch "$PROJ") || { echo "error: cannot determine default branch for $PROJ; expected origin/HEAD, main, or master" >&2; exit 1; }
+# The landing branch: the task's recorded base when it has one, else the
+# project's default branch. A recorded base is read from the task record only.
+if [ -n "$BASE_BRANCH" ]; then
+  fm_base_branch_valid "$BASE_BRANCH" local-only none "fm-merge-local.sh $ID" || exit 1
+  git -C "$PROJ" rev-parse --verify --quiet "refs/heads/$BASE_BRANCH" >/dev/null || {
+    echo "error: task $ID lands on its recorded base branch '$BASE_BRANCH', but $PROJ has no local branch of that name; create or check it out there, then retry" >&2
+    exit 1
+  }
+  DEFAULT=$BASE_BRANCH
+else
+  DEFAULT=$(fm_dod_project_default_branch "$PROJ") || { echo "error: cannot determine default branch for $PROJ; expected origin/HEAD, main, or master" >&2; exit 1; }
+fi
 
-# The project's main checkout must be on its default branch and clean, so the
+# The project's main checkout must be on the landing branch and clean, so the
 # fast-forward lands predictably (firstmate never writes here otherwise).
-cur=$(git -C "$PROJ" symbolic-ref --short HEAD 2>/dev/null || echo "")
-[ "$cur" = "$DEFAULT" ] || { echo "error: $PROJ is on '$cur', expected default branch '$DEFAULT'; cannot merge safely" >&2; exit 1; }
+cur=$(git -C "$PROJ" symbolic-ref HEAD 2>/dev/null || echo "")
+cur=${cur#refs/heads/}
+if [ "$cur" != "$DEFAULT" ]; then
+  if [ -n "$BASE_BRANCH" ]; then
+    echo "error: $PROJ is on '$cur', but task $ID lands on its recorded base branch '$BASE_BRANCH'; check out $BASE_BRANCH in $PROJ before retrying, because the base named at intake is the landing branch and is not re-pointed here" >&2
+  else
+    echo "error: $PROJ is on '$cur', expected default branch '$DEFAULT'; cannot merge safely" >&2
+  fi
+  exit 1
+fi
 if [ -n "$(git -C "$PROJ" status --porcelain 2>/dev/null | head -1)" ]; then
   echo "error: $PROJ has a dirty working tree; refusing to merge into it" >&2
   exit 1
@@ -304,7 +333,7 @@ content_equal_land_candidate() {
 }
 
 # Clean fast-forward only: DEFAULT must be an ancestor of the landed commit.
-before=$(git -C "$PROJ" rev-parse "$DEFAULT")
+before=$(git -C "$PROJ" rev-parse --verify "refs/heads/$DEFAULT^{commit}")
 ancestor_status=0
 git -C "$PROJ" merge-base --is-ancestor "$before" "$MERGE_HEAD" || ancestor_status=$?
 case "$ancestor_status" in
@@ -393,7 +422,7 @@ case "$hold_status" in
     ;;
 esac
 # Recheck after the approval read. Git's ref transaction below verifies and
-# locks the worker head together with the default-branch update.
+# locks the worker head together with the landing-branch update.
 if ! merge_recorded_head_unchanged || ! local_head_matches; then
   echo "error: local done head or branch changed during approval check; refusing" >&2
   exit 1
@@ -410,7 +439,7 @@ prepare
 commit
 EOF
 if [ "$merge_status" -ne 0 ]; then
-  # The transaction left main untouched. Undo only the staged fast-forward;
+  # The transaction left the landing branch untouched. Undo only the staged fast-forward;
   # the two-tree checkout also protects any intervening local edits here.
   git -C "$PROJ" read-tree -m -u "$MERGE_LAND" "$before" || {
     echo "error: local merge refused and checkout restoration failed in $PROJ" >&2
@@ -426,7 +455,7 @@ MERGE_META_LOCK=
 fm_lock_release "$MERGE_CONTROL_LOCK" || true
 MERGE_CONTROL_LOCK=
 [ "$merge_status" -eq 0 ] || exit "$merge_status"
-after=$(git -C "$PROJ" rev-parse --short "$DEFAULT")
+after=$(git -C "$PROJ" rev-parse --short "refs/heads/$DEFAULT")
 fm_lock_release "$MERGE_PROJECT_LOCK" || true
 MERGE_PROJECT_LOCK=
 # Opt-in fleet activity ledger (docs/fleet-ledger.md); off costs one file test.
@@ -444,7 +473,7 @@ fi
 # the default branch had before is still there unless confirmed as deleted.
 content_equal_landing_proof() {
   local files before_paths path proof_target="branch $BRANCH at $MERGE_LAND" lost=()
-  if [ "$(git -C "$PROJ" rev-parse --verify --quiet "$DEFAULT^{tree}")" != "$(git -C "$PROJ" rev-parse --verify --quiet "$MERGE_LAND^{tree}")" ] \
+  if [ "$(git -C "$PROJ" rev-parse --verify --quiet "refs/heads/$DEFAULT^{tree}")" != "$(git -C "$PROJ" rev-parse --verify --quiet "$MERGE_LAND^{tree}")" ] \
     || ! git -C "$PROJ" diff --quiet --no-ext-diff --no-textconv "$MERGE_LAND" -- \
     || ! git -C "$PROJ" diff --cached --quiet --no-ext-diff "$MERGE_LAND" --; then
     echo "error: landed $MERGE_LAND on $DEFAULT, but the checkout in $PROJ is not byte-identical to branch $BRANCH; inspect it before anything else lands" >&2
@@ -456,7 +485,7 @@ content_equal_landing_proof() {
   before_paths=$(git -C "$PROJ" ls-tree -r -z --name-only "$before" | tr -cd '\0' | wc -c | tr -d ' ')
   while IFS= read -r -d '' path; do
     path_listed "$path" ${REMOVED_PATHS[@]+"${REMOVED_PATHS[@]}"} || lost+=("$path")
-  done < <(git -C "$PROJ" diff-tree -r -z --no-renames --diff-filter=D --name-only "$before" "$DEFAULT")
+  done < <(git -C "$PROJ" diff-tree -r -z --no-renames --diff-filter=D --name-only "$before" "refs/heads/$DEFAULT")
   if [ "${#lost[@]}" -gt 0 ]; then
     echo "error: landed $MERGE_LAND on $DEFAULT, but ${#lost[@]} path(s) present before the landing are missing:" >&2
     printf '  %q\n' "${lost[@]}" >&2

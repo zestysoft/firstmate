@@ -211,10 +211,11 @@
 #      proven historical head, or kind=scout): fall back to the recorded
 #      backend's pane busy state, then the resolved status declaration
 #      when its verb maps to a recognized run-state. Decision-only events such as
-#      `resolved` never become current state or detail. A Codex pane, which is
-#      unverified by design, stays unknown except that a ship `done:` the
-#      named-head gate accepts reads done from the status log; a claim the gate
-#      refuses keeps the unknown pane reading and appends the gate's own reason
+#      `resolved` never become current state or detail. With config/done-head-latch
+#      set, a Codex pane, which is unverified by design, stays unknown except
+#      that a ship `done:` the named-head gate accepts reads done from the
+#      status log and latches a local-only head. A claim the gate refuses keeps
+#      the unknown pane reading and appends the gate's own reason
 #      (bin/fm-dod-lib.sh's fm_dod_accept_ship_done), which names what that gate
 #      examined - the pane is not what refused it. A crew whose
 #      status log is still empty carries a first-status-missing diagnostic,
@@ -232,8 +233,10 @@
 #      classified by step 4. Backends with no classifier keep reading a failed
 #      capture as gone. The fallback's own comment owns the per-verdict rules.
 #
-# Read-only and side-effect free. Always exits 0 on a successful read regardless
-# of state; exit 2 only on a usage error (no id).
+# Read-only apart from bin/fm-dod-lib.sh's local-only done-head latch, which
+# runs only for a Codex pane when config/done-head-latch is set. Always
+# exits 0 on a successful read regardless of state; exit 2 only on a usage
+# error (no id).
 set -u
 
 SCRIPT_DIR="$(d=${BASH_SOURCE[0]%/*}; [ "$d" != "${BASH_SOURCE[0]}" ] || d=.; cd "${d:-/}" && pwd)"
@@ -1700,17 +1703,28 @@ if [ "$KIND" != secondmate ]; then
       fi
       ;;
     *)
-      # Codex is unclassified by design (bin/fm-busy-lib.sh's Codex
-      # negotiation), so its pane can never read idle. A ship done: needs no
-      # pane verdict: the named-head gate proves it on its own and latches a
-      # local-only head. Only a claim that gate proves reads done, naming the
-      # unverified pane; any other line keeps the unknown pane reading.
-      if [ "$BUSY_VERDICT" = "unknown codex-unverified" ] \
-        && fm_dod_should_gate_ship_done "$KIND" "$(meta_value mode)" "$LOG_LINE"; then
-        if DONE_REFUSAL=$(fm_dod_accept_ship_done "$KIND" "$(meta_value mode)" "$WT" "$(meta_value project)" "$LOG_LINE" "$STATE" "$ID" "$META"); then
-          emit "done" status-log "$(status_line_note "$LOG_LINE")${SEP}harness state unavailable ($BUSY_VERDICT)"
+      # Opt-in (config/done-head-latch, docs/configuration.md): without it the
+      # unknown pane verdict stops here, exactly as before.
+      if [ -e "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/done-head-latch" ]; then
+        # Codex is unclassified by design (bin/fm-busy-lib.sh's Codex
+        # negotiation), so its pane can never read idle. A ship done: needs no
+        # pane verdict: the named-head gate proves it on its own and latches a
+        # local-only head. Only a claim that gate proves reads done, naming the
+        # unverified pane; any other line keeps the unknown pane reading.
+        # The pane cannot show a worker that resumed after done:, so the claim
+        # is judged only while the worktree is clean and the done: line is
+        # still the log's last line; otherwise nothing is gated or latched.
+        if [ "$BUSY_VERDICT" = "unknown codex-unverified" ] \
+          && fm_dod_should_gate_ship_done "$KIND" "$(meta_value mode)" "$LOG_LINE"; then
+          if [ -n "$(git -C "$WT" status --porcelain 2>/dev/null)" ] \
+            || [ "$(awk 'NF { l = $0 } END { print l }' "$LOG" 2>/dev/null)" != "$LOG_LINE" ]; then
+            emit unknown pane "harness state unavailable ($BUSY_VERDICT)${SEP}work resumed after done"
+          fi
+          if DONE_REFUSAL=$(fm_dod_accept_ship_done "$KIND" "$(meta_value mode)" "$WT" "$(meta_value project)" "$LOG_LINE" "$STATE" "$ID" "$META"); then
+            emit "done" status-log "$(status_line_note "$LOG_LINE")${SEP}harness state unavailable ($BUSY_VERDICT)"
+          fi
+          emit unknown pane "harness state unavailable ($BUSY_VERDICT)${SEP}done claim refused: $DONE_REFUSAL"
         fi
-        emit unknown pane "harness state unavailable ($BUSY_VERDICT)${SEP}done claim refused: $DONE_REFUSAL"
       fi
       [ "$NEVER_REPORTED" = 0 ] ||
         emit unknown pane "harness state unavailable ($BUSY_VERDICT)${SEP}$FIRST_STATUS_DETAIL"

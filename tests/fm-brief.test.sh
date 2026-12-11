@@ -40,24 +40,23 @@ test_project_argument_forms() {
     || fail "positional repository plus project directory should scaffold"
   cmp -s "$baseline" "$home/data/$id/brief.md" || fail "project directory changed generated brief bytes"
   rm "$home/data/$id/brief.md"
-  while IFS= read -r args; do
+  while IFS='|' read -r want args; do
     # shellcheck disable=SC2086 # Intentional argument matrix without embedded spaces.
     out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" $args 2>&1)
     rc=$?
     expect_code 1 "$rc" "malformed positional arguments should exit cleanly"
-    assert_contains "$out" "expected <task-id> <repo-name>" "refusal should name accepted positional inputs"
+    assert_contains "$out" "$want" "refusal should name the missing or extra positional input"
     case "$args" in
-      *--project*) assert_contains "$out" "does not replace it" "refusal should explain --project" ;;
+      *extra*) assert_contains "$out" "does not replace it" "refusal should explain --project" ;;
     esac
     case "$out" in *'unbound variable'*) fail "malformed arguments reached an internal error" ;; esac
     assert_absent "$home/data/$id/brief.md" "malformed call wrote a brief"
   done <<'ROWS'
-brief-project-forms --project /tmp --mode local-only
-brief-project-forms --project=/tmp --mode local-only
-brief-project-forms --mode local-only
-brief-project-forms some-proj extra --mode local-only
-brief-project-forms --scout
---mode local-only
+ship briefs require a repository|brief-project-forms --project /tmp --mode local-only
+ship briefs require a repository|brief-project-forms --project=/tmp --mode local-only
+ship briefs require a repository|brief-project-forms --mode local-only
+expected <task-id> <repo-name>|brief-project-forms some-proj extra --mode local-only
+require a task id|--mode local-only
 ROWS
   pass "fm-brief.sh: positional repository and supplemental --project preserve bytes; malformed forms refuse cleanly"
 }
@@ -68,6 +67,63 @@ test_script_parses() {
   expect_code 0 "$rc" "bash -n bin/fm-brief.sh must parse cleanly (got: $out)"
   [ -z "$out" ] || fail "bash -n bin/fm-brief.sh emitted unexpected output: $out"
   pass "fm-brief.sh: bash -n succeeds"
+}
+
+test_repository_positional_is_scout_optional_and_ship_required() {
+  local home out rc
+  home="$TMP_ROOT/repo-positional-home"
+  mkdir -p "$home/data"
+
+  out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" scout-no-repo --scout 2>&1); rc=$?
+  expect_code 0 "$rc" "scout scaffold without a repository must succeed (got: $out)"
+  grep -Fxq 'You are in a disposable git worktree of the task repository, at a detached HEAD on a clean default branch.' \
+    "$home/data/scout-no-repo/brief.md" || fail "scout scaffold without a repository rendered a malformed Setup line"
+
+  out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" scout-no-repo-base --scout --base-branch release/1 2>&1); rc=$?
+  expect_code 0 "$rc" "scout scaffold with a base branch and no repository must succeed (got: $out)"
+  # shellcheck disable=SC2016 # The inner shell expands its own positional parameters.
+  out=$(bash -c '. "$1" && fm_brief_base_branches "$2"' _ "$ROOT/bin/fm-dod-lib.sh" "$home/data/scout-no-repo-base/brief.md") \
+    || fail "repository-less scout Setup line lost its base branch"
+  [ "$out" = release/1 ] || fail "repository-less scout Setup line carried the wrong base branch: $out"
+
+  out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" ship-no-repo --mode direct-PR 2>&1); rc=$?
+  expect_code 1 "$rc" "ship scaffold without a repository must refuse (got: $out)"
+  case "$out" in
+    *"ship briefs require a repository"*) ;;
+    *) fail "ship scaffold without a repository gave no clear refusal: $out" ;;
+  esac
+  case "$out" in
+    *"unbound variable"*) fail "ship scaffold without a repository crashed: $out" ;;
+  esac
+  [ ! -e "$home/data/ship-no-repo" ] || fail "refused ship scaffold left a data directory"
+  pass "fm-brief.sh: repository positional is optional for scouts and required for ships"
+}
+
+expect_missing_task_id_refused() {  # <home> <fm-brief.sh args...>
+  local home=$1 out rc
+  shift
+  out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$@" 2>&1); rc=$?
+  expect_code 1 "$rc" "missing task id must refuse for [$*] (got: $out)"
+  case "$out" in
+    *"require a task id"*) ;;
+    *) fail "missing task id gave no clear refusal for [$*]: $out" ;;
+  esac
+}
+
+test_missing_task_id_is_refused() {
+  local home left
+  home="$TMP_ROOT/missing-id-home"
+  mkdir -p "$home/data"
+
+  expect_missing_task_id_refused "$home" --scout
+  expect_missing_task_id_refused "$home" --mode direct-PR
+  expect_missing_task_id_refused "$home" --secondmate --no-projects
+  expect_missing_task_id_refused "$home" "" --scout
+  expect_missing_task_id_refused "$home" "" repo --mode local-only --branch-prefix x-
+
+  left=$(ls -A "$home/data")
+  [ -z "$left" ] || fail "refused scaffold wrote into data: $left"
+  pass "fm-brief.sh: a missing task id is refused for every brief kind"
 }
 
 # Structural class guard (issues #166, #958, #1069): never build a variable by
@@ -790,6 +846,67 @@ test_herdr_lab_omission_is_loud_for_ship_and_scout() {
   pass "fm-brief.sh: ship and scout scaffolds make omitted Herdr intent fail-visible"
 }
 
+# The worker's opening turn must not end at an announcement: the first
+# instruction after the identity line tells it to append its status line and
+# then begin work, and points at rule 4 rather than duplicating the command.
+# It is the brief's only "first action", so the ship Setup steps cannot claim
+# a competing one.
+test_crewmate_scaffolds_open_with_status_then_work() {
+  local home id brief second lead next count
+  home="$TMP_ROOT/opening-home"
+  mkdir -p "$home/data" "$home/config"
+  : > "$home/config/brief-status-first"
+  for kind in ship scout; do
+    id="brief-opening-$kind"
+    if [ "$kind" = scout ]; then
+      FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" firstmate --scout >/dev/null 2>&1
+    else
+      FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" firstmate --mode no-mistakes >/dev/null 2>&1
+    fi
+    brief="$home/data/$id/brief.md"
+    second=$(sed -n 2p "$brief")
+    lead='Your first action'
+    next='then begin the first unit of work'
+    if [ "$kind" = ship ]; then
+      lead='Once the Setup isolation check passes, your first action'
+      next='then run the numbered Setup steps and begin the first unit of work'
+    fi
+    # shellcheck disable=SC2016 # The backticks are literal brief text.
+    case "$second" in
+      "$lead is to append a \`working:\` status line with the rule 4 command under Rules, $next in the same turn; ending this opening turn with no work product is a stall, not a finish.") ;;
+      *) fail "$kind scaffold does not open with the status-then-work instruction (got: $second)" ;;
+    esac
+    count=$(grep -ci 'first action' "$brief")
+    [ "$count" = 1 ] || fail "$kind scaffold names $count first actions, want only the opening line"
+    assert_grep "4. Report status by appending one line:" "$brief" \
+      "$kind scaffold lost the rule 4 status protocol the opening points to"
+  done
+  pass "fm-brief.sh: ship and scout scaffolds open with status-then-work"
+}
+
+# Without config/brief-status-first the scaffolds are the unchanged upstream
+# text: no status-then-work line, and the ship Setup step 1 keeps its original
+# "First action" wording.
+test_status_first_opening_is_off_by_default() {
+  local home id brief
+  home="$TMP_ROOT/opening-off-home"
+  mkdir -p "$home/data"
+  for kind in ship scout; do
+    id="brief-opening-off-$kind"
+    if [ "$kind" = scout ]; then
+      FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" firstmate --scout >/dev/null 2>&1
+    else
+      FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" firstmate --mode no-mistakes >/dev/null 2>&1
+    fi
+    brief="$home/data/$id/brief.md"
+    [ -z "$(sed -n 2p "$brief")" ] || fail "$kind scaffold gained a second line with the switch off (got: $(sed -n 2p "$brief"))"
+    assert_no_grep "stall, not a finish" "$brief" "$kind scaffold carries the status-then-work line with the switch off"
+  done
+  assert_grep '1. First action: create your branch: ' "$home/data/brief-opening-off-ship/brief.md" \
+    "ship Setup step 1 lost its upstream wording with the switch off"
+  pass "fm-brief.sh: status-then-work opening is off without config/brief-status-first"
+}
+
 # Regression (issue #2575): AGENTS.md section 11 and this script's own help tell
 # firstmate to fill `{TASK}` and `{FIRSTMATE_SPEC}`. The unguarded Herdr gate used
 # to quote `{TASK}` in its own prose, so that documented global replace spliced
@@ -1493,9 +1610,10 @@ test_home_brief_include_is_appended_last() {
   pass "fm-brief.sh: the home brief include lands last on ship and scout, verbatim, and fails closed"
 }
 
-# --base-branch names the branch a task starts from and a ship's PR targets. It is
-# recorded as a Base branch line under # Setup, which fm-spawn reads back, and is
-# refused where no pull request carries the work.
+# --base-branch names the branch a task starts from and lands on: a ship's PR
+# targets it, and a local-only ship is fast-forwarded onto it. It is recorded as
+# a Base branch line under # Setup, which fm-spawn reads back, and is refused
+# only where a forge carries the work.
 test_base_branch_is_rendered_and_bounded() {
   local home out rc brief base meta_base
   home="$TMP_ROOT/base-branch-home"
@@ -1550,17 +1668,43 @@ test_base_branch_is_rendered_and_bounded() {
   assert_grep 'at a detached HEAD on a clean default branch.' "$brief" \
     "a brief without --base-branch changed its default-branch setup line"
 
-  out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-base-lo-b5 some-proj --mode local-only --base-branch feature/hub 2>&1); rc=$?
-  [ "$rc" -ne 0 ] || fail "local-only --base-branch should be refused"
-  assert_contains "$out" "mode=local-only" "the local-only refusal did not explain itself"
+  # A local-only ship names its base once at intake: the brief records the
+  # Setup line fm-spawn reads back, and the definition of done lands by
+  # fast-forwarding that branch locally instead of "local main".
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-base-lo-b5 some-proj --mode local-only --base-branch feature/hub >/dev/null 2>&1 \
+    || fail "local-only --base-branch should scaffold"
+  brief="$home/data/brief-base-lo-b5/brief.md"
+  base=$(fm_brief_base_branches "$brief")
+  [ "$base" = feature/hub ] || fail "the local-only brief recorded base '$base', not feature/hub"
+  assert_grep 'at a detached HEAD on a clean copy of its base branch.' "$brief" \
+    "the local-only brief did not write the base-variant Setup line"
+  # shellcheck disable=SC2016
+  assert_grep 'firstmate fast-forwards the local base branch `feature/hub` to it through the guarded landing path' "$brief" \
+    "the local-only definition of done does not land on the base branch"
+  # shellcheck disable=SC2016
+  assert_grep 'compare that starting commit with the current tip of `feature/hub`' "$brief" \
+    "the local-only definition of done does not track the base branch"
+  # shellcheck disable=SC2016
+  assert_grep 'keep your branch a clean fast-forward onto `feature/hub`' "$brief" \
+    "the local-only definition of done does not keep the branch a fast-forward of the base"
+  assert_no_grep 'has advanced, rebase onto it' "$brief" \
+    "the local-only brief with a base still tells the worker to rebase as well as replay"
+  # shellcheck disable=SC2016
+  assert_grep 'firstmate handles the fast-forward of the local base branch `feature/hub`' "$brief" \
+    "the local-only safety rule still promises a merge into local main"
+  # shellcheck disable=SC2016
+  ! grep -q 'local `main`' "$brief" || fail "the local-only brief with a base still names local main as the landing branch"
+  out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-base-lo-gerrit-b10 some-proj --mode direct-PR --forge gerrit --base-branch feature/hub 2>&1); rc=$?
+  [ "$rc" -ne 0 ] || fail "a base branch on a gerrit forge should still be refused"
+  assert_contains "$out" "forge=gerrit" "the forge refusal did not explain itself"
   out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-base-bad-b6 some-proj --mode direct-PR --base-branch 'bad..name' 2>&1); rc=$?
   [ "$rc" -ne 0 ] || fail "an invalid base branch name should be refused"
   out=$(FM_HOME="$home" FM_SECONDMATE_CHARTER=charter "$ROOT/bin/fm-brief.sh" brief-base-sm-b7 --secondmate --no-projects --base-branch feature/hub 2>&1); rc=$?
   [ "$rc" -ne 0 ] || fail "a secondmate charter should refuse --base-branch"
-  for id in brief-base-lo-b5 brief-base-bad-b6 brief-base-sm-b7; do
+  for id in brief-base-lo-gerrit-b10 brief-base-bad-b6 brief-base-sm-b7; do
     [ ! -e "$home/data/$id/brief.md" ] || fail "a refused --base-branch scaffold wrote $id"
   done
-  pass "fm-brief.sh: --base-branch records the base, targets the PR at it, and is refused where no PR carries it"
+  pass "fm-brief.sh: --base-branch records the base, targets the PR or local landing at it, and is refused only on a forge"
 }
 
 # --closes carries the issue a no-mistakes ship fixes. Set, the brief tells the
@@ -1993,3 +2137,7 @@ test_branch_prefix_command_is_shell_safe
 test_crewmate_scaffolds_forbid_pool_administration
 
 test_worker_unsigned_commit_guidance
+test_crewmate_scaffolds_open_with_status_then_work
+test_status_first_opening_is_off_by_default
+test_repository_positional_is_scout_optional_and_ship_required
+test_missing_task_id_is_refused

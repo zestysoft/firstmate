@@ -2353,6 +2353,10 @@ finished_parked_redraw_alarms() {  # <case> <status-line> <crew-state> <redraw-c
   local name=$1 status_line=$2 verdict=$3 redraw=$4 harness=$5 steer=${6-} dir state fakebin out capture_file window key pid rc gen source
   dir=$(make_case "$name"); state="$dir/state"; fakebin="$dir/fakebin"
   out="$dir/watch.out"; capture_file="$dir/pane.txt"
+  # The bound is opt-in: the case enables config/finished-parked-stale-bound
+  # unless FINISHED_PARKED_SWITCH=off.
+  mkdir -p "$dir/config"
+  [ "${FINISHED_PARKED_SWITCH:-on}" = off ] || : > "$dir/config/finished-parked-stale-bound"
   window="test:fm-parked"
   printf 'finished, sitting at the prompt' > "$capture_file"
   printf 'window=%s\nkind=%s\n' "$window" "${FINISHED_PARKED_KIND:-ship}" > "$state/parked.meta"
@@ -2372,7 +2376,7 @@ finished_parked_redraw_alarms() {  # <case> <status-line> <crew-state> <redraw-c
   key=$(watch_window_key "$window")
   printf '%s' "$(hash_text "$(cat "$capture_file")")" > "$state/.hash-$key"
   printf '1\n' > "$state/.count-$key"
-  watch_bg "$state" "$fakebin" "$out" env FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
+  watch_bg "$state" "$fakebin" "$out" env FM_CONFIG_OVERRIDE="$dir/config" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_FAKE_CREW_STATE="$verdict"
   pid=$!
   wait_for_exit "$pid" 100 || { reap "$pid"; fail "$name: the first sight of a terminal record did not alarm"; }
@@ -2394,7 +2398,7 @@ finished_parked_redraw_alarms() {  # <case> <status-line> <crew-state> <redraw-c
       printf 'working on the steer\nCtrl+c:cancel\n' > "$capture_file"
     fi
     : > "$out"
-    watch_bg "$state" "$fakebin" "$out" env FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
+    watch_bg "$state" "$fakebin" "$out" env FM_CONFIG_OVERRIDE="$dir/config" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
       FM_FAKE_CREW_STATE="$verdict"
     pid=$!
     wait_poll_cycle "$state" "$pid" || fail "$name: the busy poll of the steered turn exited: $(cat "$out")"
@@ -2418,7 +2422,7 @@ finished_parked_redraw_alarms() {  # <case> <status-line> <crew-state> <redraw-c
   printf '%s' "$(hash_text "$(cat "$capture_file")")" > "$state/.hash-$key"
   printf '1\n' > "$state/.count-$key"
   : > "$out"
-  watch_bg "$state" "$fakebin" "$out" env FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
+  watch_bg "$state" "$fakebin" "$out" env FM_CONFIG_OVERRIDE="$dir/config" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_FAKE_CREW_STATE="$verdict"
   pid=$!
   if wait_poll_cycle "$state" "$pid"; then
@@ -2459,6 +2463,26 @@ test_finished_parked_redraw_absorbed() {
     fail "a lane parked on its own failed: verdict alarmed again on a redraw"
   fi
   pass "a finished-and-parked lane alarms once per record on any harness, then a redraw is absorbed with a visible log line"
+}
+
+test_finished_parked_is_off_without_the_switch() {
+  local harness redraw
+  redraw="$TMP_ROOT/finished-parked-off-redraw.txt"
+  printf 'finished, sitting at the prompt (redrawn)' > "$redraw"
+  # Without config/finished-parked-stale-bound the redraw of a finished, idle
+  # lane alarms again on every harness, exactly as before the bound existed;
+  # the identical case with the switch present is absorbed (the test above).
+  for harness in pi claude grok ''; do
+    if FINISHED_PARKED_SWITCH=off finished_parked_redraw_alarms "finished-parked-off-${harness:-none}" 'done: ready in branch fm/parked' \
+      'state: done · source: status-log · ready report accepted' "$redraw" "$harness"; then
+      :
+    else
+      fail "finished-parked off ($harness): the redraw was absorbed without the switch"
+    fi
+    ! grep -F "absorbed stale (finished and parked" "$FINISHED_PARKED_CASE_STATE/.watch-triage.log" >/dev/null 2>&1 \
+      || fail "finished-parked off ($harness): the triage log recorded a parked absorb without the switch"
+  done
+  pass "finished-parked: without config/finished-parked-stale-bound a redraw alarms as before"
 }
 
 test_finished_parked_wedges_still_alarm() {
@@ -2559,7 +2583,7 @@ test_finished_parked_refusals_name_their_signal() {
 rereport_watch_alarms() {  # <state> <fakebin> <out> <capture-file> <window>
   local state=$1 fakebin=$2 out=$3 capture_file=$4 window=$5 pid
   : > "$out"
-  watch_bg "$state" "$fakebin" "$out" env FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
+  watch_bg "$state" "$fakebin" "$out" env FM_CONFIG_OVERRIDE="$state/../config" FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
     FM_CREW_STATE_BIN="$ROOT/bin/fm-crew-state.sh" FM_CREW_STATE_NO_FORGE=1
   pid=$!
   if wait_poll_cycle "$state" "$pid"; then
@@ -2586,6 +2610,9 @@ test_finished_parked_rereported_head_stays_quiet_across_restart() {
   dir=$(make_case finished-parked-rereported-head); state="$dir/state"; fakebin="$dir/fakebin"
   out="$dir/watch.out"; capture_file="$dir/pane.txt"; window="test:fm-parked"
   project="$dir/project"; wt="$dir/wt"
+  # The bound is opt-in (config/finished-parked-stale-bound).
+  mkdir -p "$dir/config"
+  : > "$dir/config/finished-parked-stale-bound"
   fm_git_init_commit "$project"
   git -C "$project" worktree add -q -b fm/parked "$wt" main
   printf 'one\n' > "$wt/one.txt"
@@ -3876,6 +3903,45 @@ EOF
   pass "parked-gate reads share a bounded cycle and resume at deferred ships"
 }
 
+# A whole-second clock tick during the ship scan leaves the first read 4s of
+# budget instead of 5. That read still had the cycle to itself, so it must not
+# be retried first next cycle: the later ship still gets its turn.
+test_parked_gate_first_read_is_not_retried_after_a_clock_tick() {
+  local dir
+  dir=$(gate_wake_case gate-wake-tick 'paused: waiting' armed)
+  fm_write_meta "$dir/state/z-later.meta" 'kind=ship'
+  cat > "$dir/fakebin/slow-crew-state" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = gate-task ]; then
+  sleep 30
+  exit 1
+fi
+printf '%s\n' 'state: parked · source: run-step · parked at ci: 1 finding(s) · ask-user: authority decision · ask-user findings checksum: abc123 · run: 01LATER'
+EOF
+  chmod +x "$dir/fakebin/slow-crew-state"
+  FM_STATE_OVERRIDE="$dir/state" FM_CONFIG_OVERRIDE="$dir/config" \
+    FM_CREW_STATE_BIN="$dir/fakebin/slow-crew-state" bash -c '
+      . "$1"
+      wake() { :; }
+      eval "real_$(declare -f fm_meta_get)"
+      ticked=0
+      fm_meta_get() {
+        if [ "$ticked" -eq 0 ]; then
+          ticked=1
+          tick=$SECONDS
+          while [ "$SECONDS" -eq "$tick" ]; do sleep 0.05; done
+        fi
+        real_fm_meta_get "$@"
+      }
+      PARKED_GATE_NEXT=0
+      parked_gate_tick
+      [ ! -e "$STATE/.parked-gate-wake-z-later" ] || exit 12
+      parked_gate_tick
+      [ "$(cat "$STATE/.parked-gate-wake-z-later")" = "01LATER|ci|abc123" ] || exit 13
+    ' _ "$WATCH" || fail "a clock tick during the scan made the hung first ship lead again"
+  pass "a hung first read that had the full budget is not retried ahead of the later ship"
+}
+
 test_parked_gate_partial_budget_is_fair_across_cycles_and_restarts() {
   local dir
   dir=$(gate_wake_case gate-wake-partial-cycle 'paused: waiting' armed)
@@ -4902,6 +4968,7 @@ fm_test_run \
   test_permission_recovery_surfaces_preserved_status \
   test_terminal_stale_surfaced \
   test_finished_parked_redraw_absorbed \
+  test_finished_parked_is_off_without_the_switch \
   test_finished_parked_wedges_still_alarm \
   test_finished_parked_refusals_name_their_signal \
   test_finished_parked_rereported_head_stays_quiet_across_restart \
@@ -4921,6 +4988,7 @@ fm_test_run \
   test_second_death_after_a_same_window_relaunch_reports_in_full \
   test_identical_dead_display_of_a_successor_still_reports \
   test_parked_gate_budget_defers_ships_to_next_cycle \
+  test_parked_gate_first_read_is_not_retried_after_a_clock_tick \
   test_parked_gate_partial_budget_is_fair_across_cycles_and_restarts \
   test_parked_gate_wake_is_off_without_its_flag \
   test_parked_human_gate_wakes_once_per_gate \
