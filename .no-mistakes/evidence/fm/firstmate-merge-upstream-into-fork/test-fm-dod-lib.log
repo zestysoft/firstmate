@@ -1,0 +1,42 @@
+ok - scout done: is not gated
+ok - unpushed ship done: is refused
+ok - no-mistakes pre-validation done: is not gated
+ok - named head on a remote-tracking ref is accepted
+ok - named head only on the no-mistakes gate mirror is refused, even after a refresh; on origin it is accepted
+ok - head origin holds through the gate clone is accepted after a refresh, and later reads see it
+ok - a project clone with its own git directory is refreshed too, and its origin's head is accepted
+ok - past the refresh deadline nothing is fetched and the refusal says it used the last-known refs
+ok - a failed refresh still refuses and says the verdict used the last-known refs
+ok - a remote that hangs and sorts before origin cannot take origin's refresh; origin's head is accepted and the hanging remote is named
+ok - a hanging remote in a standalone copy cannot take the project clone's refresh; its origin's head is accepted and failed remotes name their repository
+ok - local-only named branch stays reachable when the gate mirror also holds it
+ok - a moved remote branch that lacks the named head is refused
+ok - a 40-hex token in the note is not the named head
+ok - a recorded merged PR satisfies the gate after prune
+ok - the merged-PR short-circuit applies only to the recorded PR the done line names
+ok - a forge-recorded head for the named PR is accepted without a local object
+ok - a direct-PR recorded head does not cover a later unpushed commit
+ok - CI-ready notes require checks green and an actual PR reference
+ok - no-mistakes CI-ready done: with extra text is gated
+ok - keyed and spaced ship done: lines are gated
+ok - local-only linked named branch is reachable from the project clone
+ok - local-only detached HEAD only in the disposable copy is refused
+ok - standalone local-only done: requires the named head in the project clone
+ok - non-done lines are not gated
+ok - fenced and indented Captain lines are not authorized intent
+ok - PR-based DoD draft check uses gh-axi
+ok - promotion keeps a scout's recorded base branch for a PR target and a local-only landing alike
+ok - every ship Definition of done orders the commit before records and the done line, and refuses a silent result as a pass
+ok - forge=external composes with direct-PR only and refuses a base branch
+ok - external rule one forbids origin and task-prefixed pushes and names only the backup copy
+ok - external DoD renders the contract, the review grammar, and the adapter, and refuses without one
+ok - external review done: accepted on a canonical URL alone without a backup; PR, non-https, query, fragment, forge, and pattern mismatches refused
+ok - external review done with a backup: refused until HEAD is under refs/remotes/backup/backup/, then accepted
+ok - worker role names the skill and its fallback skill file
+ok - file proof handles existing keyed, array and wrapped indexes and interleaved suffixes, but refuses base-entry rewrites
+ok - file proof and containment refusals print re-runs that reach the owning objects from any directory
+real merge-tree observation: git version 2.54.0; exit=1; stderr=<empty>; identity unset
+record containment observation without configured identity: git -C /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-dod-lib.MVwSdi/diagnostic-wt merge-tree --write-tree c1c439a64d0741093dd22e861c8f05bb172dba13 632a0149fe671fe5961f586373d6cbe96eff5ad1 failed (exit 1; stderr: <empty>); CONFLICT (add/add): Merge conflict in conflict.txt; GIT_ALTERNATE_OBJECT_DIRECTORIES=/private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-dod-lib.MVwSdi/diagnostic-repo/.git/objects python3 {run-worktree}/bin/fm-local-record-replay.py /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-dod-lib.MVwSdi/diagnostic-wt diagnostic 632a0149fe671fe5961f586373d6cbe96eff5ad1 c1c439a64d0741093dd22e861c8f05bb172dba13 /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-dod-lib.MVwSdi/diagnostic-config/local-landing-records.json --contained failed (exit 1; stderr: REFUSED: record replay: Git proof unavailable: git -C /private/var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T/fm-dod-lib.MVwSdi/diagnostic-wt commit-tree d199cb538dd9cb00173f8791bd7a32c3876e6d95 -p 95b32b1b651d89453ea9c034e115be1a0c239881 failed (exit 128; stderr: Author identity unknown))
+ok - local content failures name command, status and stderr; only a measured old Git gets a version requirement
+all fm-dod-lib tests passed
+exit=0

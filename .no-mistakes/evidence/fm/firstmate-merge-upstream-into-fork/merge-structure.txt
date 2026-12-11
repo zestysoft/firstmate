@@ -1,0 +1,6 @@
+$ git log --format="%h %p %s" -2
+baec1fb4 696ae464 no-mistakes(review): Drop rebase guidance from base-branch local brief
+696ae464 fbcbe631 127ad25a Merge upstream kunchenguid/firstmate main into the fork's main line
+$ ancestry
+fork main fbcbe631 is ancestor of HEAD
+upstream main 127ad25a is ancestor of HEAD

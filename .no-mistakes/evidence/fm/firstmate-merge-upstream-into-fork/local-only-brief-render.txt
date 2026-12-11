@@ -1,0 +1,28 @@
+$ fm-brief.sh lo-base-t1 some-proj --mode local-only --base-branch feature/hub
+scaffolded: /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.a8FJHu/data/lo-base-t1/brief.md (ship, mode=local-only; replace {TASK} and {FIRSTMATE_SPEC})
+rc=0
+
+--- rendered brief: base-branch / rebase / replay lines ---
+16:You are in a disposable git worktree of some-proj, at a detached HEAD on a clean copy of its base branch.
+17:Base branch: feature/hub
+26:1. Never push to any remote and never open a PR. Work only on your `fm/lo-base-t1` branch; firstmate handles the fast-forward of the local base branch `feature/hub`.
+92:Local worker commits are unsigned: use `git -c commit.gpgsign=false commit ...` for every commit, including amend, and `git -c commit.gpgsign=false rebase ...` when replaying commits.
+110:This task's base branch is `feature/hub`, not the repository default: never rebase onto the default branch.
+113:If the line moved, replay your own finished files as one fresh commit from the current tip on your ship branch, preserving the line's intervening changes, including other tasks' record entries and every line both sides added; leave every other path as the merge does.
+114:Check the replayed result and keep your branch a clean fast-forward onto `feature/hub`; if the line moves again, repeat this step before reporting readiness.
+115:Report the resulting commit as your readiness head; the worker owns this content replay, while firstmate's landing replay carries only bookkeeping whose non-record content is already on the line.
+116:After a rebase or a further commit, report `done` again with a new stamp; the new head replaces the one you reported only when your branch still holds that reported change unaltered, with any new commits on top of it, or re-applies it onto `feature/hub` with a conflict resolved by keeping every line both sides have and leaving every other path as the merge does.
+118:The configured merge authority approves the ready branch, then firstmate fast-forwards the local base branch `feature/hub` to it through the guarded landing path; the clone's default-branch record plays no part.
+
+$ fm-brief.sh lo-nobase-t2 some-proj --mode local-only
+scaffolded: /var/folders/5k/0n9v8h_n6msgf1frc7q613_r0000gn/T//fm-lab.a8FJHu/data/lo-nobase-t2/brief.md (ship, mode=local-only; replace {TASK} and {FIRSTMATE_SPEC})
+rc=0
+--- rendered brief: rebase / replay lines ---
+91:Local worker commits are unsigned: use `git -c commit.gpgsign=false commit ...` for every commit, including amend, and `git -c commit.gpgsign=false rebase ...` when replaying commits.
+111:If the line moved, replay your own finished files as one fresh commit from the current tip on your ship branch, preserving the line's intervening changes, including other tasks' record entries and every line both sides added; leave every other path as the merge does.
+112:Check the replayed result and keep your branch a clean fast-forward onto the current default branch; if the line moves again, repeat this step before reporting readiness.
+113:Report the resulting commit as your readiness head; the worker owns this content replay, while firstmate's landing replay carries only bookkeeping whose non-record content is already on the line.
+114:After a rebase or a further commit, report `done` again with a new stamp; the new head replaces the one you reported only when your branch still holds that reported change unaltered, with any new commits on top of it, or re-applies it onto the current default branch with a conflict resolved by keeping every line both sides have and leaving every other path as the merge does.
+
+--- adversarial: occurrences of "has advanced, rebase onto it" in base brief ---
+0
