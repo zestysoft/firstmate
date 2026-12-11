@@ -1,0 +1,25 @@
+## 1. queue a main-owned row and a branch-owned row
+  marker: pending:downtime:27796.1796976172.fQg3BX
+  queue rows: 1796976171 1 check;1796976172 2 signal
+## 2. supervision branch is granted row 2, drains, acks, releases
+  branch drain rc=0 presented: branch-owned status
+  ack args: --ack-through 2 --recovery-generation 27796.1796976172.fQg3BX
+  marker: pending:handling:27796.1796976172.fQg3BX
+  queue rows: 1796976171 1 check
+## 3. bin/fm-watch-arm.sh --handling-settled (what the Pi extension now runs after a branch settlement)
+  rc=0
+  marker: pending:downtime:27796.1796976172.fQg3BX
+  queue rows: 1796976171 1 check
+## 4. main drains: leftover row presented once, ack retires episode
+  main drain rc=0 main-owned-note presentations: 1
+  marker: acked:handling:27796.1796976172.fQg3BX
+  queue rows: 
+## 5. adversarial: settle while main holds a presented row must not reopen it
+  marker: pending:handling:29521.1796976174.EELnn3
+  queue rows: 1796976174 3 check
+  settle rc=0
+  marker: pending:handling:29521.1796976174.EELnn3
+  queue rows: 1796976174 3 check
+  UNCHANGED (held rows not re-presented)
+  marker: acked:handling:29521.1796976174.EELnn3
+  queue rows: 

@@ -1,0 +1,2 @@
+ok - watch-arm: a branch's leftover row is handed back once after --handling-settled and retires on main's ack
+ok - watch-arm: settling leaves a handling episode over rows main presented
