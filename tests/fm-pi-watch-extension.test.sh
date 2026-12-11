@@ -966,6 +966,10 @@ if [ "${1:-}" = --handling-delivered ]; then
   printf 'confirmed generation=%s watcher=%s\n' "$2" "$4" >> "${FM_ARM_LOG:?}"
   exit 0
 fi
+if [ "${1:-}" = --handling-settled ]; then
+  printf 'settled\n' >> "${FM_ARM_LOG:?}"
+  exit 0
+fi
 printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
 count=$(grep -c '^arm=' "$FM_ARM_LOG")
 if [ "$count" -eq 1 ]; then
@@ -1022,7 +1026,9 @@ async function runScenario(withAcceptor) {
   mod.default(pi);
   await tool.execute("tool-call-branch-offer", {}, undefined, undefined, {});
   for (const end = performance.now() + Number(process.env.FM_PI_TEST_WAIT_MS); performance.now() < end;) {
-    const settled = withAcceptor ? offers.length > 0 : mainPrompt !== "";
+    const settled = withAcceptor
+      ? offers.length > 0 && readFileSync(process.env.FM_ARM_LOG, "utf8").includes("settled")
+      : mainPrompt !== "";
     if (settled) break;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
@@ -1045,8 +1051,16 @@ if (accepted.mainPrompt !== "") throw new Error(`accepted offer still reached ma
 if (!accepted.rows.some((row) => row.startsWith("confirmed generation=fixture-generation"))) {
   throw new Error(`handling delivery was not confirmed before the branch handoff: ${accepted.rows.join(" | ")}`);
 }
+// A branch-owned close must settle its handling episode so rows the branch
+// left for main are handed back to the watcher, after the delivery confirmation.
+const confirmedAt = accepted.rows.findIndex((row) => row.startsWith("confirmed generation="));
+const settledAt = accepted.rows.indexOf("settled");
+if (settledAt < 0 || settledAt < confirmedAt) {
+  throw new Error(`the branch settlement did not settle the handling episode after confirmation: ${accepted.rows.join(" | ")}`);
+}
 const declined = await runScenario(false);
 if (declined.offers.length !== 0) throw new Error("no-acceptor scenario recorded an offer");
+if (declined.rows.includes("settled")) throw new Error("a wake that reached main settled a branch episode");
 if (!declined.mainPrompt.includes("FIRSTMATE WATCHER WAKE")) {
   throw new Error(`unaccepted offer did not fall back to main: ${declined.mainPrompt}`);
 }
@@ -1074,6 +1088,7 @@ test_pi_branch_offer_flags_heartbeat() {
   plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 if [ "${1:-}" = --handling-delivered ]; then
   printf 'confirmed generation=%s watcher=%s\n' "$2" "$4" >> "${FM_ARM_LOG:?}"
   exit 0
@@ -1159,6 +1174,7 @@ test_pi_heartbeat_is_not_ridden_into_main_by_a_co_present_check() {
   plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 if [ "${1:-}" = --handling-delivered ]; then exit 0; fi
 printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
 count=$(grep -c '^arm=' "$FM_ARM_LOG")
@@ -1252,6 +1268,7 @@ test_pi_main_only_check_classes_stay_on_main() {
   printf 'project=%s/projects/approved\nwindow=fm-window\n' "$home" > "$home/state/task-a.meta"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 if [ "${1:-}" = --handling-delivered ]; then exit 0; fi
 printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
 count=$(grep -c '^arm=' "$FM_ARM_LOG")
@@ -1352,6 +1369,7 @@ test_pi_captain_held_signal_stays_on_main() {
   printf 'captain-held [key=route]: awaiting the captain\n \t \n' > "$home/state/task-a.status"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 if [ "${1:-}" = --handling-delivered ]; then exit 0; fi
 printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
 count=$(grep -c '^arm=' "$FM_ARM_LOG")
@@ -1442,6 +1460,7 @@ test_pi_unread_pending_reply_forces_later_stale_alias_to_main() {
     > "$home/state/task-a.status"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 if [ "${1:-}" = --handling-delivered ]; then exit 0; fi
 printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
 count=$(grep -c '^arm=' "$FM_ARM_LOG")
@@ -1540,6 +1559,7 @@ test_pi_distinct_files_mixed_batch_routes_whole_batch_to_main() {
   printf 'project=%s/projects/approved\nwindow=fm-b\n' "$home" > "$home/state/task-b.meta"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 if [ "${1:-}" = --handling-delivered ]; then exit 0; fi
 printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
 count=$(grep -c '^arm=' "$FM_ARM_LOG")
@@ -1632,6 +1652,7 @@ test_pi_heartbeat_is_not_ridden_into_main_by_a_co_present_needs_decision() {
   plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 if [ "${1:-}" = --handling-delivered ]; then exit 0; fi
 printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
 count=$(grep -c '^arm=' "$FM_ARM_LOG")
@@ -1717,6 +1738,7 @@ test_pi_heartbeat_restoration_failure_stays_on_main() {
   plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
 count=$(wc -l < "$FM_ARM_LOG" | tr -d '[:space:]')
 if [ "$count" -eq 1 ]; then
@@ -1793,6 +1815,7 @@ test_pi_watcher_failure_never_offered_to_branch() {
   plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 printf 'watcher: healthy pid=1 (beacon 0s)\n'
 SH
   chmod +x "$repo/bin/fm-watch-arm.sh"
@@ -1872,6 +1895,7 @@ test_pi_away_record_collapses_eligibility_and_keeps_vetoes_on_main() {
   [ -f "$home/state/.afk-contract" ] || fail "the away-posture record was not written"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 if [ "${1:-}" = --handling-delivered ]; then exit 0; fi
 printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
 count=$(grep -c '^arm=' "$FM_ARM_LOG")
@@ -1973,6 +1997,7 @@ CASES
   plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 printf 'watcher: healthy pid=1 (beacon 0s)\n'
 SH
   chmod +x "$repo/bin/fm-watch-arm.sh"
@@ -2395,6 +2420,7 @@ test_pi_superseded_delivery_is_offered_to_branch() {
   plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 if [ "${1:-}" = --handling-delivered ]; then
   printf 'confirm generation=%s watcher=%s status=%s\n' "$2" "$4" "${FM_CONFIRM_STATUS:?}" >> "${FM_ARM_LOG:?}"
   exit "$FM_CONFIRM_STATUS"
@@ -3907,6 +3933,7 @@ test_pi_session_replacement_carries_inflight_actionable_close() {
   plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 if [ "${1:-}" = --handling-delivered ]; then
   printf 'confirmed generation=%s watcher=%s\n' "$2" "$4" >> "${FM_ARM_LOG:?}"
   exit 0
@@ -4473,6 +4500,7 @@ test_pi_actionable_closes_restore_while_branch_delivery_is_held() {
   plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
 count=$(grep -c '^arm=' "$FM_ARM_LOG")
 live="$FM_CLOSE_PREFIX.live.$$"
@@ -4606,6 +4634,7 @@ test_pi_repeated_close_under_a_held_delivery_keeps_its_confirmed_handoff() {
   plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 if [ "${1:-}" = --handling-delivered ]; then
   gen=${2:-} pid=${4:-}
   # The real script checks the named watcher pid before the episode
@@ -4750,6 +4779,7 @@ test_pi_successor_failure_during_delivery_is_retried_after_delivery() {
   plugin="$repo/.pi/extensions/fm-primary-pi-watch.ts"
   cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = --handling-settled ]; then exit 0; fi
 printf 'arm=%s\n' "$$" >> "${FM_ARM_LOG:?}"
 count=$(grep -c '^arm=' "$FM_ARM_LOG")
 printf 'watcher: started pid=%s (beacon fresh)\n' "$$"

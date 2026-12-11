@@ -1153,8 +1153,16 @@ fm_recovery_marker_snapshot() {
   fm_lock_release "$lock"
 }
 
+# Hand a finished handling turn's leftovers back to the watcher: rows still
+# queued under a handling episode that no actor holds (neither claimed by
+# main's presentation nor reserved by a live branch grant) would never be
+# acknowledged, so the episode reopens as pending downtime on the same
+# generation and the watcher re-presents them once. Rows an actor still holds
+# keep the episode in handling, so a main turn that is mid-handling is never
+# re-presented its own rows. Callers: the supervision host after a handled
+# branch turn, and bin/fm-watch-arm.sh --handling-settled for the Pi extension.
 _fm_recovery_marker_handling_settled() {
-  local marker=$1 lock line
+  local marker=$1 lock line unheld
   lock="${marker}.lock"
   fm_lock_acquire_wait "$FM_WAKE_QUEUE_LOCK" || return 1
   if ! fm_lock_acquire_wait "$lock"; then
@@ -1170,7 +1178,9 @@ _fm_recovery_marker_handling_settled() {
     line=$FM_RECOVERY_MARKER_TOKEN
     case "$line" in
       pending:handling:*|announced:handling:*)
-        if ! _fm_recovery_marker_write_locked "$marker" downtime "${line##*:}"; then
+        unheld=$(fm_wake_unheld_rows "$STATE/.main-eligible-rows" "$(_fm_wake_live_grant_rows)") || unheld=1
+        if [ "${unheld%% *}" != 0 ] \
+          && ! _fm_recovery_marker_write_locked "$marker" downtime "${line##*:}"; then
           fm_lock_release "$lock"
           fm_lock_release "$FM_WAKE_QUEUE_LOCK"
           return 1
